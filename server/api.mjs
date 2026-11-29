@@ -126,6 +126,42 @@ export function createAPI(getStore) {
     const url = new URL(request.url);
     const action = url.pathname.split('/').filter(Boolean).pop();
     const method = request.method;
+    if (action === 'temperature') {
+      const headers = { 'Access-Control-Allow-Origin': '*', Allow: 'GET, OPTIONS' };
+      if (method === 'OPTIONS') {
+        return new Response(null, { status: 204, headers: {
+          ...headers, 'Access-Control-Allow-Methods': 'GET, OPTIONS',
+        } });
+      }
+      if (method !== 'GET') return json({ error: 'GET required' }, 405, headers);
+
+      const asText = url.searchParams.get('format') === 'text';
+      try {
+        const stored = await getStore().get('latest', { type: 'json', consistency: 'strong' });
+        const now = Date.now();
+        const record = stored && !expired(stored, now) ? stored : null;
+        const ageMs = record ? now - Date.parse(record.captured_at) : null;
+        const fresh = Boolean(record && ageMs >= -30_000 && ageMs <= AGE_MS);
+        const status = record ? (fresh ? record.status : 'stale') : 'no_data';
+        const temperature = status === 'ok' ? record.value_c : null;
+        const data = {
+          asset: 'TC-06', temperature_c: temperature, status,
+          captured_at: record?.captured_at ?? null, observed_at: new Date(now).toISOString(),
+        };
+        if (!asText) return json(data, 200, headers);
+
+        const reading = temperature === null ? 'unavailable' : temperature + ' °C';
+        return new Response(
+          'TC-06 temperature: ' + reading + '\nStatus: ' + status +
+          '\nCaptured at (UTC): ' + (data.captured_at ?? 'unknown') +
+          '\nChecked at (UTC): ' + data.observed_at + '\n',
+          { headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8',
+            'Cache-Control': 'no-store', 'Netlify-CDN-Cache-Control': 'no-store' } },
+        );
+      } catch {
+        return json({ error: 'Temperature temporarily unavailable' }, 503, headers);
+      }
+    }
     if(action==='settings'){
       try{
         if(method==='GET')return json(await collection.read(true),200,{'Netlify-CDN-Cache-Control':'public, durable, max-age=60'});

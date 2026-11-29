@@ -83,3 +83,10 @@
 `POST /api/settings`의 JSON은 `{interval_seconds:600,revision:현재리비전}`이다. 정수 30~3600초만 허용한다. 공개 온도 접속 정책을 유지하며 Origin이 다른 웹사이트 요청은 403, 잘못된 값은 400, 동시 변경/오래된 revision은 409, 저장소 장애는 503이다. 저장은 ETag 조건부 쓰기로 충돌을 막고 새 revision을 반환한다. 응답이 불확실하면 GET으로 설정부터 확인한다.
 
 `/api/latest`에 `collection_settings`를 포함한다(프로세스 내 최대 60초 캐시). 0.7.0 수집기 기록의 `record_interval_seconds`, `collector_version`을 별도로 보존·반환해 서버 저장과 실제 PC 반영을 구분한다. 기존 기록/CSV 열/150초 신선도/추정/30일 정책은 유지한다. 설정은 측정 이력이 아니며 온도 데이터나 그래프 봉을 만들지 않는다.
+
+## 외부 프로그램에서 현재 온도 조회
+
+[`GET /api/temperature`](https://tc06-temperature-monitor.netlify.app/api/temperature)는 API 키 없이 호출할 수 있으며 다른 사이트의 브라우저에서도 요청할 수 있습니다. `temperature_c`는 정상 판독이며 캡처 후 150초 이내일 때만 섭씨 숫자입니다. 오래된 기록은 `stale`, 기록이 없으면 `no_data`, 판독에 실패하면 수집 상태 코드와 함께 온도를 `null`로 반환합니다. `captured_at`과 `observed_at`은 UTC입니다.
+
+- [텍스트 응답](https://tc06-temperature-monitor.netlify.app/api/temperature?format=text)
+- [OpenAPI 스키마](https://tc06-temperature-monitor.netlify.app/temperature-openapi.json)

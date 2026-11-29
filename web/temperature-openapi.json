@@ -1,0 +1,42 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "TC-06 Temperature",
+    "description": "Reads the latest verified TC-06 OCR temperature.",
+    "version": "1.0.0"
+  },
+  "servers": [
+    { "url": "https://tc06-temperature-monitor.netlify.app" }
+  ],
+  "paths": {
+    "/api/temperature": {
+      "get": {
+        "operationId": "getTC06Temperature",
+        "summary": "Read the latest TC-06 temperature",
+        "description": "Report temperature_c only when status is ok. If the value is null, report the status instead. Show captured_at in Korea Standard Time when requested.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Latest measurement availability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["asset", "temperature_c", "status", "captured_at", "observed_at"],
+                  "properties": {
+                    "asset": { "type": "string" },
+                    "temperature_c": { "type": ["number", "null"], "description": "Degrees Celsius. Null for stale or unavailable readings." },
+                    "status": { "type": "string", "description": "ok, stale, no_data, or a collector failure status." },
+                    "captured_at": { "type": ["string", "null"], "format": "date-time" },
+                    "observed_at": { "type": "string", "format": "date-time" }
+                  }
+                }
+              }
+            }
+          },
+          "503": { "description": "Temperature service temporarily unavailable" }
+        }
+      }
+    }
+  }
+}

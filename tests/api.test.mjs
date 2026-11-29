@@ -196,3 +196,34 @@ test('historical bootstrap cannot overwrite a newer normal upload arriving durin
  await store.setJSON(key,old);const get=store.get.bind(store);let injected=false;store.get=async(k,options)=>{const data=await get(k,options);if(k===key&&!injected){injected=true;await updateLatest(store,newer,'last-good');}return data;};
  assert.equal((await(await api(req('latest'))).json()).last_good.id,newer.id);
 });
+
+test('external temperature lookup supports CORS and only returns fresh normal readings', async () => {
+  const { api } = await fixture();
+  const read = (suffix = '', method = 'GET') => api(new Request('https://test.invalid/api/temperature' + suffix, {
+    method, headers: { Origin: 'https://external.invalid' },
+  }));
+  assert.equal((await read('', 'OPTIONS')).status, 204);
+  assert.equal((await read('', 'POST')).status, 405);
+  assert.equal((await (await read()).json()).status, 'no_data');
+
+  const old = record(180_000);
+  await api(req('ingest', { method: 'POST', body: { record: old } }));
+  const stale = await (await read()).json();
+  assert.equal(stale.status, 'stale');
+  assert.equal(stale.temperature_c, null);
+
+  const current = record(2000);
+  await api(req('ingest', { method: 'POST', body: { record: current } }));
+  const response = await read();
+  assert.equal(response.headers.get('Access-Control-Allow-Origin'), '*');
+  const data = await response.json();
+  assert.equal(data.temperature_c, current.value_c);
+  assert.equal(data.captured_at, current.captured_at);
+  assert.match(await (await read('?format=text')).text(), /TC-06 temperature: 123\.4 °C/);
+
+  const unreadable = record(1000, { status: 'ocr_failed', value_c: null });
+  await api(req('ingest', { method: 'POST', body: { record: unreadable } }));
+  const failed = await (await read()).json();
+  assert.equal(failed.status, 'ocr_failed');
+  assert.equal(failed.temperature_c, null);
+});

@@ -20,6 +20,10 @@ test('homepage saves a custom site interval and separates server save from PC ap
   await page.locator('#collection-panel summary').click();
   await expect(page.locator('#collection-current')).toContainText('1분');
   await expect(page.locator('#collection-applied')).toContainText('1분 간격 적용');
+  await expect(page.locator('#collection-volume')).not.toContainText('MACD');
+  await page.getByRole('button',{name:'5분 · 절감 추천'}).click();
+  await expect(page.locator('#collection-volume')).toContainText('5·30분 이동평균, 볼린저 밴드, MACD가 표시되지 않습니다');
+  expect(state.writes).toBe(0);
   await page.locator('#collection-seconds').fill('420');await expect(page.locator('#collection-volume')).toContainText('206건');
   await page.locator('#collection-save').click();
   await expect(page.locator('#collection-result')).toContainText('7분 간격을 서버에 저장');

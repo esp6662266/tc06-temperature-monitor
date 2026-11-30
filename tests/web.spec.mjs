@@ -12,6 +12,54 @@ test('normal screen retains the last normal reading during stale, invalid and of
   body=sample({status:'ocr_failed',value_c:null});await page.evaluate(()=>refresh());await expect(page.locator('#status')).toContainText('판독할 수 없습니다');
   offline=true;await page.evaluate(()=>refresh());await expect(page.locator('#connection')).toHaveText('서버 연결 확인 필요');await expect(page.locator('#temperature')).toHaveText('123.4');
 });
+test('an expired OCR failure is shown as a delayed reading in all temperature views',async({page})=>{
+  const now=Math.floor(Date.now()/60000)*60000+5000;
+  const iso=timestamp=>new Date(timestamp).toISOString();
+  let snapshot={
+    ...sample({id:'failed',status:'low_confidence',value_c:null,captured_at:iso(now-149000)}),
+    server_now:iso(now),
+    last_good:sample({id:'last-good',value_c:906.7,captured_at:iso(now-300000),received_at:iso(now-300000)}).record,
+  };
+  await page.clock.install({time:now-1000});
+  await page.clock.pauseAt(now);
+  await page.route('**/api/latest',route=>route.fulfill({json:snapshot}));
+  await page.route('**/api/trend**',route=>route.fulfill({json:trendSample(1,true)}));
+  await page.goto('/?mode=normal');
+  await expect(page.locator('#status')).toContainText('숫자가 선명하지 않습니다');
+  await expect(page.locator('#status')).not.toContainText('최근 수신 없음');
+
+  await page.clock.runFor(2000);
+  const delay='최근 수신 없음 · 마지막 기록 2분 전';
+  const priorFailure='직전 판독 실패: 숫자가 선명하지 않음';
+  await expect(page.locator('#status')).toHaveText(new RegExp('^'+delay));
+  await expect(page.locator('#status')).toContainText(priorFailure);
+  await expect(page.locator('#temperature')).toHaveText('906.7');
+  await page.locator('#graph-mode').click();
+  await expect(page.locator('#graph-current-status')).toContainText(delay);
+  await expect(page.locator('#graph-current-status')).toContainText(priorFailure);
+  await page.locator('#graph-to-display').click();
+  await expect(page.locator('#display-state')).toHaveText(delay+' · 마지막 정상값');
+  await expect(page.locator('#display-held')).toContainText('마지막 정상값 · 5분 전');
+  await expect(page.locator('#display-held')).toContainText(priorFailure);
+  for(const viewport of [{width:1920,height:1080},{width:390,height:844},{width:844,height:390},{width:320,height:568}]){
+    await page.setViewportSize(viewport);
+    await expect.poll(async()=>{
+      const [top,number,bottom]=await Promise.all(['#display-state','#temperature','#display-held'].map(id=>page.locator(id).boundingBox()));
+      return top.y+top.height<=number.y&&number.y+number.height<=bottom.y&&bottom.y+bottom.height<=viewport.height;
+    }).toBe(true);
+  }
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#display-menu')).toBeVisible();
+  await expect(page.locator('#display-held')).toBeHidden();
+  await expect(page.locator('#display-state')).toHaveText(delay+' · 마지막 정상값');
+
+  const recoveryAt=iso(now+2000);
+  snapshot={...sample({id:'recovered',value_c:907.1,captured_at:recoveryAt,received_at:recoveryAt}),server_now:recoveryAt};
+  await page.evaluate(()=>refresh());
+  await expect(page.locator('#temperature')).toHaveText('907.1');
+  await expect(page.locator('#display-state')).toContainText('실측값');
+  await expect(page.locator('#display-held')).toBeHidden();
+});
 test('first visit is a numbers-only display, with remote-accessible normal settings',async({page})=>{
   await page.route('**/api/latest',route=>route.fulfill({json:{record:null,server_now:new Date().toISOString()}}));
   await page.goto('/');await expect(page.locator('#temperature')).toHaveText('38');await expect(page.locator('main > header')).toBeHidden();await expect(page.locator('.unit')).toBeHidden();await expect(page.locator('#display-menu')).toBeHidden();
@@ -74,6 +122,34 @@ function trendSample(minutes=1,empty=false){
  const bars=Array.from({length:60/minutes},(_,i)=>{const value=Math.round((110+Math.sin(i/3)*8)*10)/10;return{time:new Date(start+i*minutes*60000).toISOString(),open:empty?null:value,high:empty?null:value+4,low:empty?null:value-5,close:empty?null:value+2,count:empty?0:minutes,invalid_count:0,complete:true};});
  return{day:new Date(Date.now()+9*3600000).toISOString().slice(0,10),minutes,span:60,timezone:'Asia/Seoul',server_now:new Date().toISOString(),start:new Date(start).toISOString(),end:new Date(end).toISOString(),oldest_day:'2026-01-01',bars,samples:empty?0:60,invalid_samples:0,low:empty?null:Math.min(...bars.map(b=>b.low)),high:empty?null:Math.max(...bars.map(b=>b.high))};
 }
+test('a delayed chart response does not skip the next scheduled 30-second refresh',async({page})=>{
+  const now=Math.floor(Date.now()/60000)*60000+5000;
+  const at=new Date(now).toISOString();
+  await page.clock.install({time:now-1000});
+  await page.clock.pauseAt(now);
+  await page.route('**/api/latest',route=>route.fulfill({json:{server_now:at,record:null,collection_settings:{interval_seconds:30,revision:1}}}));
+  let trendRequests=0,releaseSecond;
+  const delayedResponse=new Promise(resolve=>{releaseSecond=resolve;});
+  await page.route('**/api/trend**',async route=>{
+    const request=++trendRequests;
+    if(request===2)await delayedResponse;
+    return route.fulfill({json:{...trendSample(),server_now:at,high:150+request}});
+  });
+  try{
+    await page.goto('/?mode=graph');
+    await expect(page.locator('#graph-high')).toHaveText('151.0 ℃');
+    await page.clock.runFor(31100);
+    await expect.poll(()=>trendRequests).toBe(2);
+    await page.clock.runFor(500);
+    releaseSecond();
+    await expect(page.locator('#graph-high')).toHaveText('152.0 ℃');
+    await page.clock.runFor(29600);
+    await expect(page.locator('#graph-high')).toHaveText('153.0 ℃');
+    expect(trendRequests).toBe(3);
+  }finally{
+    releaseSecond();
+  }
+});
 test('graph mode keeps current temperature and the exact window while switching 1, 5 and 10-minute candles',async({page})=>{
  const requested=[],end=trendSample().end;await page.route('**/api/latest',route=>route.fulfill({json:sample()}));
  await page.route('**/api/trend**',route=>{

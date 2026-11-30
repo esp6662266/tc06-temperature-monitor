@@ -20,21 +20,51 @@ settings.size=Math.max(50,Math.min(100,Number(settings.size)||90));
 let latest=null,serverOffset=0,networkOK=false,lookupDone=false,enabled=false,nextAnnouncement=0,announcing=false,refreshPromise=null;
 let menuTimer=null,graph=null;
 const minuteMs=60000;
+const freshnessMs=150000;
 const nextMinute=now=>now-now%minuteMs+minuteMs;
 let lastLookupStartedAt=0,lastLookupAt=0;
 let graphRefreshInterval=minuteMs,nextGraphRefresh=nextMinute(Date.now());
 let lastNormal=null,lastKind=null,serverEstimate=null;
 try{lastNormal=JSON.parse(localStorage.getItem('tc06-last-good-v1')||'null');}catch{}
-const labels={ocr_timeout:'판독 시간이 초과되어 다시 읽는 중입니다',anchor_missing:'TC-06을 찾을 수 없습니다',ambiguous_anchor:'TC-06 표시가 여러 개입니다',occluded:'온도 영역이 다른 창에 가려졌습니다',ocr_failed:'온도를 판독할 수 없습니다',value_suspect:'숫자 재확인이 필요합니다',low_confidence:'숫자가 선명하지 않습니다',freshness_unverified:'원본 시계의 진행을 확인 중입니다',stale_source:'원본 영상 정지가 의심됩니다',source_error:'영상 입력을 확인해 주세요',window_missing:'HMI 창을 확인해 주세요'};
+const failureLabels={
+  ocr_timeout:{current:'판독 시간이 초과되어 다시 읽는 중입니다',previous:'판독 시간 초과'},
+  anchor_missing:{current:'TC-06을 찾을 수 없습니다',previous:'TC-06 표시를 찾지 못함'},
+  ambiguous_anchor:{current:'TC-06 표시가 여러 개입니다',previous:'TC-06 표시가 여러 개였음'},
+  occluded:{current:'온도 영역이 다른 창에 가려졌습니다',previous:'온도 영역 가림'},
+  ocr_failed:{current:'온도를 판독할 수 없습니다',previous:'온도 판독 불가'},
+  value_suspect:{current:'숫자 재확인이 필요합니다',previous:'숫자 재확인 필요'},
+  low_confidence:{current:'숫자가 선명하지 않습니다',previous:'숫자가 선명하지 않음'},
+  freshness_unverified:{current:'원본 시계의 진행을 확인 중입니다',previous:'원본 시계 진행 미확인'},
+  stale_source:{current:'원본 영상 정지가 의심됩니다',previous:'원본 영상 정지 의심'},
+  source_error:{current:'영상 입력을 확인해 주세요',previous:'영상 입력 확인 필요'},
+  window_missing:{current:'HMI 창을 확인해 주세요',previous:'HMI 창을 찾지 못함'},
+};
 const formatTime=iso=>iso?new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(new Date(iso)):'—';
-function fresh(){const age=Date.now()+serverOffset-Date.parse(latest?.captured_at);return networkOK&&age>=-30000&&age<=150000;}
+const recordAge=record=>Date.now()+serverOffset-Date.parse(record?.captured_at);
+function fresh(){const age=recordAge(latest);return networkOK&&age>=-30000&&age<=freshnessMs;}
 function good(){return fresh()&&latest?.status==='ok'&&Number.isFinite(latest.value_c);}
 function retainedNormal(record){const now=Date.now()+serverOffset;const oldest=new Date(now-29*86400000+9*3600000).toISOString().slice(0,10);return record?.status==='ok'&&Number.isFinite(record.value_c)&&Math.abs(record.value_c)<=9999.9&&Number.isFinite(Date.parse(record.captured_at))&&Date.parse(record.captured_at)<=now+30000&&new Date(Date.parse(record.captured_at)+9*3600000).toISOString().slice(0,10)>=oldest;}
 function rememberNormal(record){if(!retainedNormal(record))return;if(!retainedNormal(lastNormal)||Date.parse(record.captured_at)>=Date.parse(lastNormal.captured_at)){lastNormal=record;try{localStorage.setItem('tc06-last-good-v1',JSON.stringify(record));}catch{}}}
 function readingView(){if(!lookupDone)return{kind:'loading',record:null,value:null};if(good())return{kind:'good',record:latest,value:latest.value_c};
   const now=Date.now()+serverOffset,base=Date.parse(lastNormal?.captured_at),prediction=serverEstimate;
   if(networkOK&&retainedNormal(lastNormal)&&prediction?.estimated===true&&prediction.last_normal_id===lastNormal.id&&Date.parse(prediction.based_on_at)===base&&Number.isFinite(prediction.value_c)&&Math.abs(prediction.value_c)<=9999.9&&now>=base&&now-base<=120000&&Date.parse(prediction.expires_at)>=now&&Date.parse(prediction.expires_at)<=base+120000&&Date.parse(prediction.estimated_at)<=now+30000&&Date.parse(latest?.captured_at)>base)return{kind:'estimated',record:lastNormal,value:prediction.value_c};if(retainedNormal(lastNormal))return{kind:'held',record:lastNormal,value:lastNormal.value_c};if(lastNormal){lastNormal=null;try{localStorage.removeItem('tc06-last-good-v1');}catch{}}return{kind:'fallback',record:null,value:38};}
-function ago(record){const seconds=Math.max(0,Math.floor((Date.now()+serverOffset-Date.parse(record.captured_at))/1000));const minutes=Math.floor(seconds/60);if(minutes<1)return`${seconds}초 전`;if(minutes<60)return`${minutes}분 전`;if(minutes<1440)return`${Math.floor(minutes/60)}시간 ${minutes%60}분 전`;return`${Math.floor(minutes/1440)}일 ${Math.floor(minutes%1440/60)}시간 전`;}
+function ago(record){const seconds=Math.max(0,Math.floor(recordAge(record)/1000));const minutes=Math.floor(seconds/60);if(minutes<1)return`${seconds}초 전`;if(minutes<60)return`${minutes}분 전`;if(minutes<1440)return`${Math.floor(minutes/60)}시간 ${minutes%60}분 전`;return`${Math.floor(minutes/1440)}일 ${Math.floor(minutes%1440/60)}시간 전`;}
+function readingStatus(loading){
+  const result={reason:'최근 저장된 실측값입니다.',delay:'',previousFailure:''};
+  if(loading)return {...result,reason:'온도를 불러오는 중입니다.'};
+  if(!networkOK)return {...result,reason:'서버 연결을 확인할 수 없습니다.'};
+  if(!latest)return {...result,reason:'아직 수신한 온도가 없습니다.'};
+  const failed=latest.status!=='ok';
+  const failure=failureLabels[latest.status];
+  if(recordAge(latest)>freshnessMs){
+    const delay='최근 수신 없음 · 마지막 기록 '+ago(latest);
+    const previousFailure=failed?'직전 판독 실패: '+(failure?.previous||'사유 미확인'):'';
+    return {reason:delay+'.',delay,previousFailure};
+  }
+  if(failed)return {...result,reason:(failure?.current||'판독 상태를 확인해 주세요')+'.'};
+  if(!fresh())return {...result,reason:'최근 150초 이내 실측값이 없습니다.'};
+  return result;
+}
 function fitNumber(){if(document.body.dataset.mode!=='display')return;const el=byId('temperature');el.style.fontSize='100px';const held=document.body.dataset.state!=='good';const factor=Math.min(innerWidth*.92/Math.max(el.getBoundingClientRect().width,1),innerHeight*(held ? .68 : .84)/100)*settings.size/100;el.style.fontSize=`${Math.floor(100*factor)}px`;}
 function render(){
   const view=readingView(),valid=view.kind==='good',held=view.kind==='held',estimated=view.kind==='estimated',loading=view.kind==='loading',uncertain=held||estimated,changed=lastKind!==view.kind;
@@ -43,21 +73,30 @@ function render(){
   if(byId('temperature').textContent!==text||changed){byId('temperature').textContent=text;fitNumber();}
   const age=estimated?'추정값 · 마지막 실측 '+ago(view.record):held?'마지막 정상값 · '+ago(view.record):'';
   const kind=loading?'불러오는 중':valid?'실측값':uncertain?age:'기본 표시값 · 실측 아님';
-  const reason=loading?'온도를 불러오는 중입니다.':!networkOK?'서버 연결을 확인할 수 없습니다.':!latest?'아직 수신한 온도가 없습니다.':latest.status!=='ok'?(labels[latest.status]||'판독 상태를 확인해 주세요.'):!fresh()?'최근 150초 이내 실측값이 없습니다.':'최근 저장된 실측값입니다.';
+  const {reason,delay,previousFailure}=readingStatus(loading);
   const connection=loading?'서버 확인 중':networkOK?'서버 연결됨':'서버 연결 확인 필요';
   byId('quality').textContent=kind;
   byId('reading-age').textContent=view.record?'마지막 실측 '+ago(view.record):loading?'마지막 실측 확인 중':'수신 이력 없음';
-  const description=loading?reason:valid?'최근 저장된 실측값입니다.':estimated?reason+' 최근 실측 '+serverEstimate.sample_count+'개의 추세로 약 '+Number(view.value).toFixed(1)+'도를 추정합니다. 마지막 실측 후 최대 2분까지만 표시합니다.':held?reason+' 과거 실측값을 유지하고 있습니다.':reason+' 수신 이력이 없어 기본 표시값 38도를 사용합니다. 실측 온도가 아닙니다.';
-  byId('status').textContent=description;
+  const description=loading?reason:valid?'최근 저장된 실측값입니다.':estimated?reason+' 최근 실측 '+serverEstimate.sample_count+'개의 추세로 약 '+Number(view.value).toFixed(1)+'도를 추정합니다. 마지막 실측 후 최대 2분까지만 표시합니다.':held?reason+' 과거 실측값을 유지하고 있습니다.':reason+' 정상 실측 이력이 없어 기본 표시값 38도를 사용합니다. 실측 온도가 아닙니다.';
+  byId('status').textContent=previousFailure?description+'\n'+previousFailure+'.':description;
   byId('captured').textContent=formatTime(view.record?.captured_at);byId('received').textContent=formatTime(view.record?.received_at);
   byId('connection').textContent=connection;
   byId('countdown').textContent=enabled?(uncertain||loading?'수신 대기':Math.max(0,Math.ceil((nextAnnouncement-Date.now())/1000))+'초'):'꺼짐';
   byId('graph-temperature').textContent=text;byId('graph-quality').textContent=kind;
-  byId('graph-current-status').textContent=connection+' · '+(view.record?'마지막 실측 '+ago(view.record)+' · 판독 '+formatTime(view.record.captured_at):loading?'첫 조회 대기':'수신 이력 없음')+(!valid&&!loading?' · '+reason:'');
+  const graphRecord=view.record?'마지막 실측 '+ago(view.record)+' · 판독 '+formatTime(view.record.captured_at):loading?'첫 조회 대기':'정상 실측 이력 없음';
+  const graphStatus=[connection];
+  if(delay)graphStatus.push(delay);
+  graphStatus.push(graphRecord);
+  if(!delay&&!valid&&!loading)graphStatus.push(reason);
+  if(previousFailure)graphStatus.push(previousFailure);
+  byId('graph-current-status').textContent=graphStatus.join(' · ');
   byId('graph-speech').textContent=enabled?'음성 중지':'음성 시작';
   byId('graph-reading-label').textContent=loading?'TC-06 · 온도 확인 중':estimated?'TC-06 · 추정 온도':held?'TC-06 · 마지막 정상 온도':valid?'TC-06 · 최신 실측 온도':'TC-06 · 기본 표시값';
-  byId('display-state').textContent=valid?'실측값 · 마지막 실측 '+ago(view.record):kind;
-  byId('display-held').hidden=valid;byId('display-held').textContent=uncertain?age:loading?'온도를 불러오는 중입니다':'수신 이력 없음 · 기본 표시값 38도';
+  const displayKind=valid?'실측값 · 마지막 실측 '+ago(view.record):kind;
+  byId('display-state').textContent=delay?delay+' · '+(held?'마지막 정상값':displayKind):displayKind;
+  const displayDetail=uncertain?age:loading?'온도를 불러오는 중입니다':delay?'기본 표시값 38도 · 실측 아님':'수신 이력 없음 · 기본 표시값 38도';
+  byId('display-held').hidden=valid;
+  byId('display-held').textContent=previousFailure?displayDetail+'\n'+previousFailure:displayDetail;
   if((uncertain||loading)&&enabled){if(changed||voice.playing)voice.cancel();byId('audio-status').textContent=(loading?'온도 확인 중':age)+' · 음성 안내 대기';}
   else if(changed&&['held','estimated','loading'].includes(lastKind)&&enabled){byId('audio-status').textContent=valid?'최신 실측값 수신 · 다음 주기부터 음성 안내를 재개합니다.':'수신 이력 없음 · 기본 표시값임을 먼저 안내합니다.';}
   byId('speech-start').disabled=enabled;byId('speech-stop').disabled=!enabled;byId('display-speech').textContent=enabled?'음성 중지':'음성 시작';
@@ -219,7 +258,7 @@ function checkAutoRefresh(){
     const countdown=byId('graph-refresh-seconds');
     const remaining=Math.ceil((nextGraphRefresh-now)/1000)+'초';
     if(countdown&&countdown.textContent!==remaining)countdown.textContent=remaining;
-    if(graphDue)graph?.load(minuteAligned);
+    if(graphDue)graph?.load(true);
   }
 }
 setInterval(()=>{render();if(enabled&&Date.now()>=nextAnnouncement){nextAnnouncement=Date.now()+settings.interval*1000;announce();}},1000);

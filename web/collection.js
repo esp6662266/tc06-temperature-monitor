@@ -6,7 +6,14 @@ window.TC06Collection=(()=>{
   let current=null,busy=false,dirty=false,draftRevision=null,applied=null,recordAt=null;
   function preview(){
     const n=Number(el('collection-seconds').value);
-    el('collection-volume').textContent=valid(n)?`하루 약 ${Math.ceil(86400/n).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})}건 기록 · 이 화면도 ${label(n)}마다 조회`:'30~3600초 사이의 정수를 입력하세요.';
+    const volume=el('collection-volume');
+    if(!valid(n)){
+      volume.textContent='30~3600초 사이의 정수를 입력하세요.';
+      return;
+    }
+    const count=Math.ceil(86400/n).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'});
+    volume.textContent=`하루 약 ${count}건 기록 · 이 화면도 ${label(n)}마다 조회`;
+    if(n>60)volume.textContent+=' · 연속 1분 실측이 부족한 구간에서는 5·30분 이동평균, 볼린저 밴드, MACD가 표시되지 않습니다.';
   }
   function status(){
     el('collection-current').textContent=current?`서버 설정: ${label(current.interval_seconds)}`:'서버 설정 확인 중';

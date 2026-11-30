@@ -249,6 +249,7 @@ function checkAutoRefresh(){
   if(interval!==graphRefreshInterval){
     graphRefreshInterval=interval;
     nextGraphRefresh=minuteAligned?nextMinute(now):now+interval;
+    graph?.updateStatus?.();
   }
   const graphDue=now>=nextGraphRefresh;
   if(graphDue)nextGraphRefresh=minuteAligned?nextMinute(now):now+interval;

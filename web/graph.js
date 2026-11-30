@@ -119,6 +119,12 @@
     }
     save(){try{localStorage.setItem('tc06-graph-v1',JSON.stringify({minutes:this.minutes,span:this.span}));}catch{}this.controls();}
     controls(){for(const button of document.querySelectorAll('[data-minutes]'))button.setAttribute('aria-pressed',String(Number(button.dataset.minutes)===this.minutes));}
+    updateStatus(){
+      if(!this.data||this.pending||this.error)return;
+      const {server_now,samples,invalid_samples,estimates}=this.data;
+      const interval=window.TC06Collection?.label||'1분';
+      $('graph-status').textContent=`조회 ${stamp.format(new Date(server_now))} · 실측 ${samples.toLocaleString('ko-KR')}건 · 판독 실패 ${invalid_samples}건 · 추정 ${estimates?.length||0}건 · ${interval}마다 갱신`;
+    }
     async load(force=false,keepWindow=false){
       if(document.body.dataset.mode!=='graph'||document.hidden)return false;
       if(this.followToday)$('graph-day').value=day(this.now());
@@ -141,11 +147,10 @@
           const data=await response.json();if(!response.ok)throw Error(data.error||'그래프 조회 실패');if(sequence!==this.sequence)return null;
           this.error=null;this.data=data;this.key=key;this.loadedAt=Date.now();this.lastWindow={key:rangeKey,end:data.end};
           $('graph-day').min=data.oldest_day;$('graph-day').max=day(Date.parse(data.server_now));
-          $('graph-status').textContent=`조회 ${stamp.format(new Date(data.server_now))} · 실측 ${data.samples.toLocaleString('ko-KR')}건 · 판독 실패 ${data.invalid_samples}건 · 추정 ${(data.estimates||[]).length}건 · ${window.TC06Collection?.label||'1분'}마다 갱신`;
           this.draw();
           return true;
         }catch(error){if(sequence===this.sequence){this.error=this.data?'조회 연결 실패 · 마지막 조회 '+stamp.format(new Date(this.data.server_now))+'의 그래프를 표시합니다. 새로고침으로 다시 확인하세요.':'저장 이력을 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.';$('graph-status').textContent=this.data?'연결 확인 필요 · 마지막 조회 그래프를 표시하고 있습니다.':this.error;this.draw();}}
-        finally{clearTimeout(timeout);if(sequence===this.sequence){this.pending=null;this.pendingKey=null;}}
+        finally{clearTimeout(timeout);if(sequence===this.sequence){this.pending=null;this.pendingKey=null;this.updateStatus();}}
         return sequence===this.sequence?false:null;
       })();return this.pending;
     }

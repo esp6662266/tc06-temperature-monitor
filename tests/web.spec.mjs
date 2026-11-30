@@ -127,9 +127,13 @@ test('a delayed chart response does not skip the next scheduled 30-second refres
   const at=new Date(now).toISOString();
   await page.clock.install({time:now-1000});
   await page.clock.pauseAt(now);
-  await page.route('**/api/latest',route=>route.fulfill({json:{server_now:at,record:null,collection_settings:{interval_seconds:30,revision:1}}}));
-  let trendRequests=0,releaseSecond;
+  let trendRequests=0,releaseLatest,releaseSecond;
+  const delayedSettings=new Promise(resolve=>{releaseLatest=resolve;});
   const delayedResponse=new Promise(resolve=>{releaseSecond=resolve;});
+  await page.route('**/api/latest',async route=>{
+    await delayedSettings;
+    return route.fulfill({json:{server_now:at,record:null,collection_settings:{interval_seconds:30,revision:1}}});
+  });
   await page.route('**/api/trend**',async route=>{
     const request=++trendRequests;
     if(request===2)await delayedResponse;
@@ -138,7 +142,12 @@ test('a delayed chart response does not skip the next scheduled 30-second refres
   try{
     await page.goto('/?mode=graph');
     await expect(page.locator('#graph-high')).toHaveText('151.0 ℃');
-    await page.clock.runFor(31100);
+    releaseLatest();
+    await expect.poll(()=>page.evaluate(()=>TC06Collection.seconds)).toBe(30);
+    await page.clock.runFor(1000);
+    await expect(page.locator('#graph-status')).toContainText('30초마다 갱신');
+    expect(trendRequests).toBe(1);
+    await page.clock.runFor(30100);
     await expect.poll(()=>trendRequests).toBe(2);
     await page.clock.runFor(500);
     releaseSecond();
@@ -147,6 +156,7 @@ test('a delayed chart response does not skip the next scheduled 30-second refres
     await expect(page.locator('#graph-high')).toHaveText('153.0 ℃');
     expect(trendRequests).toBe(3);
   }finally{
+    releaseLatest();
     releaseSecond();
   }
 });

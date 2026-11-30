@@ -1,5 +1,5 @@
 /* Cache the UI and fixed number voice lexicon, never measured API responses. */
-const CACHE='tc06-web-v0.7.0-status-refresh';
+const CACHE='tc06-web-v0.7.0-status-refresh-2';
 const VOICE=['intro','fallback','minus','0','1','2','3','4','5','6','7','8','9','10','100','1000','point','end'];
 const ASSETS=['/','/index.html','/app.js','/collection.js','/graph.js','/voice.js','/style.css','/analysis.css','/analysis-chart.js','/analysis.js','/voice/manifest.json',...VOICE.map(key=>`/voice/${key}.mp3`)];
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS)).then(()=>self.skipWaiting()));});

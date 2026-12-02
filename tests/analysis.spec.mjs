@@ -50,10 +50,13 @@ function analysisFixture() {
       }),
     ],
     periods: [
-      summary(kst('11:20'), kst('12:00'), {
-        period_index: 0, average: 609.5, low: 606.4, high: 613.1, samples: 40, falls: 1,
+      summary(kst('11:20', '2026-11-16'), kst('12:00', '2026-11-16'), {
+        period_index: 0, average: 608.2, low: 608.2, high: 608.2, samples: 1,
       }),
-      summary(kst('16:20'), kst('17:00'), {period_index: 1}),
+      summary(kst('11:20'), kst('12:00'), {
+        period_index: 0, average: 609.5, low: 606.4, high: 613.1, samples: 39, invalid_samples: 1, falls: 1,
+      }),
+      summary(kst('16:20'), kst('17:00'), {period_index: 1, invalid_samples: 4}),
     ],
     series,
     events: [
@@ -116,8 +119,18 @@ test('analysis tab compares temperature summaries and traces an event with indic
   await expect(rows.getByRole('row').filter({hasText: '612.8'})).toContainText('주간');
 
   await page.locator('#analysis-periods').click();
-  await expect(rows.getByRole('row').filter({hasText: '609.5'})).toContainText('점심');
-  await expect(rows.getByRole('row').filter({hasText: '참시간'})).toContainText('16:20');
+  const table = panel.getByRole('table');
+  await expect(table.getByRole('columnheader')).toHaveText(['구간', '평균 ℃', '급등', '급락', '최저 ℃', '최고 ℃', '온도차 ℃']);
+  const lunch = rows.getByRole('row').filter({hasText: '609.5'});
+  await expect(lunch).toContainText('점심');
+  await expect(lunch.getByRole('cell')).toHaveText(['609.5', '0', '1', '606.4', '613.1', '6.7']);
+  await expect(rows.getByRole('row').filter({hasText: '608.2'}).getByRole('cell').last()).toHaveText('0.0');
+  const breakTime = rows.getByRole('row').filter({hasText: '참시간'});
+  await expect(breakTime).toContainText('16:20');
+  await expect(breakTime.getByRole('cell').last()).toHaveText('—');
+  await page.locator('#analysis-hourly').click();
+  await expect(table.getByRole('columnheader')).toHaveText(['구간', '평균 ℃', '급등', '급락', '최저 ℃', '최고 ℃', '실측', '판독 실패']);
+  await page.locator('#analysis-periods').click();
   await page.locator('#analysis-period-settings summary').click();
   await page.locator('#analysis-period-list .analysis-slot-start').first().fill('11:30');
   await page.locator('#analysis-change').fill('8');

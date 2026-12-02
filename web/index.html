@@ -109,11 +109,11 @@
         <div id="analysis-bars" class="analysis-bars" role="group" aria-label="급등·급락 횟수"></div>
         <div class="analysis-table-wrap">
           <table>
-            <thead><tr><th scope="col">구간</th><th scope="col">평균 ℃</th><th scope="col">급등</th><th scope="col">급락</th><th scope="col">최저 ℃</th><th scope="col">최고 ℃</th><th scope="col">실측</th><th scope="col">판독 실패</th></tr></thead>
+            <thead><tr><th scope="col">구간</th><th scope="col">평균 ℃</th><th scope="col">급등</th><th scope="col">급락</th><th scope="col">최저 ℃</th><th scope="col">최고 ℃</th><th id="analysis-spread-heading" scope="col" hidden>온도차 ℃</th><th id="analysis-samples-heading" scope="col">실측</th><th id="analysis-failures-heading" scope="col">판독 실패</th></tr></thead>
             <tbody id="analysis-rows"></tbody>
           </table>
         </div>
-        <p class="analysis-note analysis-table-tip">표를 가로로 밀면 최저·최고와 판독 건수를 볼 수 있습니다.</p>
+        <p class="analysis-note analysis-table-tip">표를 가로로 밀면 나머지 항목을 볼 수 있습니다.</p>
       </section>
       <section id="analysis-detail" class="analysis-panel" aria-labelledby="analysis-chart-title">
         <div class="analysis-section-header">

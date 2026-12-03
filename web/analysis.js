@@ -170,7 +170,6 @@
 
   function showSummary(){
     const window=shiftRange(data.day,filter.shift);
-    const isPeriodView=view==='periods';
     let rows=data[view];
     if(view==='hourly')rows=rows.filter(row=>row.start>=window.start&&row.start<window.end);
     if(view==='shifts')rows=rows.filter(row=>row.shift===filter.shift);
@@ -184,14 +183,11 @@
     el('analysis-summary-note').textContent=hints[view]+' 막대 위쪽은 급등, 아래쪽은 급락입니다. —는 비교할 실측이 부족한 구간입니다.';
 
     const tbody=el('analysis-rows'), bars=el('analysis-bars');
-    el('analysis-spread-heading').hidden=!isPeriodView;
-    el('analysis-samples-heading').hidden=isPeriodView;
-    el('analysis-failures-heading').hidden=isPeriodView;
     tbody.replaceChildren();
     bars.replaceChildren();
     if(!rows.length){
       const row=element('tr'), cell=element('td','analysis-note',view==='periods'?'설정한 시간대에 조회 가능한 집계가 없습니다.':'아직 시작하지 않은 근무 구간입니다.');
-      cell.colSpan=isPeriodView?7:8;
+      cell.colSpan=7;
       row.append(cell);
       tbody.append(row);
       return;
@@ -209,12 +205,8 @@
       row.append(heading);
       const surgeCounts=stats.comparable_pairs===0?['—','—']:[count(stats.rises),count(stats.falls)];
       const {low,high}=stats;
-      const values=[decimal(stats.average),...surgeCounts,decimal(low),decimal(high)];
-      if(isPeriodView){
-        values.push(Number.isFinite(low)&&Number.isFinite(high)?decimal(high-low):'—');
-      }else{
-        values.push(count(stats.samples),count(stats.invalid_samples));
-      }
+      const spread=Number.isFinite(low)&&Number.isFinite(high)?decimal(high-low):'—';
+      const values=[decimal(stats.average),...surgeCounts,decimal(low),decimal(high),spread];
       values.forEach((value,i)=>row.append(element('td',i===1?'analysis-up':i===2?'analysis-down':'',value)));
       tbody.append(row);
 

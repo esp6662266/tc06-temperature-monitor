@@ -91,15 +91,15 @@ test('analysis tab compares temperature summaries and traces an event with indic
   await graph.getByRole('button', {name: '온도 분석', exact: true}).click();
   await expect(page).toHaveURL(/mode=analysis/);
   const panel = page.locator('#analysis-screen');
+  const table = panel.getByRole('table');
   const rows = page.locator('#analysis-rows');
   await expect(panel).toBeVisible();
   await expect(page.locator('#analysis-shift')).toHaveValue('day');
 
   await page.locator('#analysis-hourly').click();
+  await expect(table.getByRole('columnheader')).toHaveText(['구간', '평균 ℃', '급등', '급락', '최저 ℃', '최고 ℃', '온도차 ℃']);
   const morning = rows.getByRole('row').filter({hasText: '612.4'});
-  await expect(morning).toContainText('619.0');
-  await expect(morning).toContainText('59');
-  await expect(morning.getByRole('cell', {name: /^1(?:\s*[회건])?$/}).first()).toBeVisible();
+  await expect(morning.getByRole('cell')).toHaveText(['612.4', '1', '0', '607.1', '619.0', '11.9']);
   await expect(page.locator('#analysis-bars').getByRole('button')).toHaveCount(2);
   await page.locator('#analysis-bars').getByRole('button', {name: /09:00.*급등 1회/}).click();
   await expect(page.locator('#analysis-chart-period')).toContainText('09:00');
@@ -107,11 +107,13 @@ test('analysis tab compares temperature summaries and traces an event with indic
   await page.locator('#analysis-reset-range').click();
 
   await page.locator('#analysis-daily').click();
-  await expect(rows.getByRole('row').filter({hasText: '605.2'})).toContainText('1,270');
+  await expect(rows.getByRole('row').filter({hasText: '605.2'}).getByRole('cell')).toHaveText(['605.2', '3', '2', '600.1', '619.0', '18.9']);
   await expect(rows).toContainText('611.6');
 
   await page.locator('#analysis-shifts').click();
-  await expect(rows.getByRole('row').filter({hasText: '612.8'})).toContainText('주간');
+  const dayShift = rows.getByRole('row').filter({hasText: '612.8'});
+  await expect(dayShift).toContainText('주간');
+  await expect(dayShift.getByRole('cell')).toHaveText(['612.8', '1', '1', '607.1', '621.5', '14.4']);
   const shift = page.locator('#analysis-shift');
   await shift.selectOption('night');
   await expect(rows.getByRole('row').filter({hasText: '604.1'})).toContainText('야간');
@@ -119,8 +121,6 @@ test('analysis tab compares temperature summaries and traces an event with indic
   await expect(rows.getByRole('row').filter({hasText: '612.8'})).toContainText('주간');
 
   await page.locator('#analysis-periods').click();
-  const table = panel.getByRole('table');
-  await expect(table.getByRole('columnheader')).toHaveText(['구간', '평균 ℃', '급등', '급락', '최저 ℃', '최고 ℃', '온도차 ℃']);
   const lunch = rows.getByRole('row').filter({hasText: '609.5'});
   await expect(lunch).toContainText('점심');
   await expect(lunch.getByRole('cell')).toHaveText(['609.5', '0', '1', '606.4', '613.1', '6.7']);
@@ -128,9 +128,6 @@ test('analysis tab compares temperature summaries and traces an event with indic
   const breakTime = rows.getByRole('row').filter({hasText: '참시간'});
   await expect(breakTime).toContainText('16:20');
   await expect(breakTime.getByRole('cell').last()).toHaveText('—');
-  await page.locator('#analysis-hourly').click();
-  await expect(table.getByRole('columnheader')).toHaveText(['구간', '평균 ℃', '급등', '급락', '최저 ℃', '최고 ℃', '실측', '판독 실패']);
-  await page.locator('#analysis-periods').click();
   await page.locator('#analysis-period-settings summary').click();
   await page.locator('#analysis-period-list .analysis-slot-start').first().fill('11:30');
   await page.locator('#analysis-change').fill('8');

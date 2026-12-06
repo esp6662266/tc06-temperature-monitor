@@ -8,6 +8,9 @@ const STATUSES = new Set(['ok', 'anchor_missing', 'ambiguous_anchor', 'occluded'
   'value_suspect', 'low_confidence', 'freshness_unverified', 'stale_source', 'source_error', 'window_missing', 'ocr_timeout']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const AGE_MS = 150_000;
+const TREND_TARGET_MS = 10 * 60_000;
+const TREND_MIN_GAP_MS = 30_000;
+const TREND_MAX_LOOKBACK_MS = 15 * 60_000;
 const MAX_BODY = 2_000_000;
 const recordKey = record => `records/${dayKST(record.captured_at)}/${record.id}`;
 const rank = record => `${record.captured_at}|${record.recorded_at}|${record.id}`;
@@ -120,6 +123,44 @@ export async function currentEstimate(store, current, last, now=Date.now()) {
   return estimateAt(indexes.flatMap(index=>Object.entries(index.rows)),now,current.device_id,last.id);
 }
 
+export async function recentTrend(store, anchor, now = Date.now()) {
+  if (!normal(anchor, now)) return null;
+  const anchorAt = Date.parse(anchor.captured_at);
+  const oldestMs = Date.parse(oldestDay(now) + 'T00:00:00+09:00');
+  const earliestAt = Math.max(anchorAt - TREND_MAX_LOOKBACK_MS, oldestMs);
+  const latestAt = anchorAt - TREND_MIN_GAP_MS;
+  if (latestAt < earliestAt) return null;
+  const targetAt = anchorAt - TREND_TARGET_MS;
+  const days = [...new Set([dayKST(earliestAt), dayKST(anchorAt)])];
+  const indexes = await Promise.all(days.map(day => readDay(store, day)));
+  let best = null;
+  for (const index of indexes) {
+    for (const [id, row] of Object.entries(index.rows)) {
+      const [at, value, status] = row;
+      if (id === anchor.id || status !== 'ok' || !Number.isFinite(value)) continue;
+      if (at < earliestAt || at > latestAt) continue;
+      const dist = Math.abs(at - targetAt);
+      if (!best || dist < best.dist || (dist === best.dist && at < best.at)) {
+        best = { at, value, dist };
+      }
+    }
+  }
+  if (!best) return null;
+  const rawDelta = Math.round((anchor.value_c - best.value) * 10) / 10;
+  const delta = Object.is(rawDelta, -0) ? 0 : rawDelta;
+  const direction = delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
+  const minutes = Math.max(1, Math.round((anchorAt - best.at) / 60_000));
+  return {
+    delta_c: delta,
+    direction,
+    minutes,
+    from_c: best.value,
+    from_at: new Date(best.at).toISOString(),
+    to_c: anchor.value_c,
+    to_at: anchor.captured_at,
+  };
+}
+
 export function createAPI(getStore) {
   const collection=collectionSettings(getStore);
   return async function handle(request) {
@@ -227,14 +268,17 @@ export function createAPI(getStore) {
       const store = getStore();
       if (action === 'latest') {
         const stored = await store.get('latest', { type: 'json', consistency: 'strong' });
-        const record = stored && !expired(stored) ? stored : null;
-        const ageMs = record ? Date.now() - Date.parse(record.captured_at) : null;
-        const last_good = await lastGood(store, record);
-        let estimate=null;try{estimate=await currentEstimate(store,record,last_good);}catch{/* Optional forecast cannot hide real records on failure. */}
-        if(estimate && Date.parse(estimate.expires_at)<Date.now())estimate=null;
+        const now = Date.now();
+        const record = stored && !expired(stored, now) ? stored : null;
+        const ageMs = record ? now - Date.parse(record.captured_at) : null;
+        const fresh = Boolean(record && ageMs >= -30_000 && ageMs <= AGE_MS);
+        const last_good = await lastGood(store, record, now);
+        let estimate=null;try{estimate=await currentEstimate(store,record,last_good,now);}catch{/* Optional forecast cannot hide real records on failure. */}
+        if(estimate && Date.parse(estimate.expires_at)<now)estimate=null;
+        const trendAnchor = fresh && normal(record, now) ? record : last_good;
+        let trend=null;try{trend=await recentTrend(store,trendAnchor,now);}catch{/* Optional trend cannot hide real records on failure. */}
         let collection_settings=null;try{collection_settings=await collection.read();}catch{/* A settings outage must not hide real readings. */}
-        return json({ collection_settings, retention_days: RETENTION_DAYS, oldest_day: oldestDay(), record, last_good, estimate, server_now: new Date().toISOString(), max_age_ms: AGE_MS,
-          fresh: Boolean(record && ageMs >= -30_000 && ageMs <= AGE_MS) });
+        return json({ collection_settings, retention_days: RETENTION_DAYS, oldest_day: oldestDay(now), record, last_good, estimate, trend, server_now: new Date(now).toISOString(), max_age_ms: AGE_MS, fresh });
       }
       if (action === 'audio') return json({ error: '웹 숫자 TTS로 전환되어 서버 음성 저장을 종료했습니다' }, 410);
       if (action === 'retention') return json({ retention_days: RETENTION_DAYS, oldest_day: oldestDay(), timezone: 'Asia/Seoul',

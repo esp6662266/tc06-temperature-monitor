@@ -25,7 +25,7 @@ const freshnessMs=150000;
 const nextMinute=now=>now-now%minuteMs+minuteMs;
 let lastLookupStartedAt=0,lastLookupAt=0;
 let graphRefreshInterval=minuteMs,nextGraphRefresh=nextMinute(Date.now());
-let lastNormal=null,lastKind=null,serverEstimate=null;
+let lastNormal=null,lastKind=null,serverEstimate=null,serverTrend=null;
 try{lastNormal=JSON.parse(localStorage.getItem('tc06-last-good-v1')||'null');}catch{}
 const failureLabels={
   ocr_timeout:{current:'판독 시간이 초과되어 다시 읽는 중입니다',previous:'판독 시간 초과'},
@@ -66,7 +66,16 @@ function readingStatus(loading){
   if(!fresh())return {...result,reason:'최근 150초 이내 실측값이 없습니다.'};
   return result;
 }
-function fitNumber(){if(document.body.dataset.mode!=='display')return;const el=byId('temperature');el.style.fontSize='100px';const held=document.body.dataset.state!=='good';const factor=Math.min(innerWidth*.92/Math.max(el.getBoundingClientRect().width,1),innerHeight*(held ? .68 : .84)/100)*settings.size/100;el.style.fontSize=`${Math.floor(100*factor)}px`;}
+function fitNumber(){if(document.body.dataset.mode!=='display')return;const el=byId('temperature');el.style.fontSize='100px';const held=document.body.dataset.state!=='good';const hasTrend=!byId('display-trend')?.hidden;const factor=Math.min(innerWidth*.92/Math.max(el.getBoundingClientRect().width,1),innerHeight*(held ? (hasTrend ? .58 : .68) : (hasTrend ? .74 : .84))/100)*settings.size/100;el.style.fontSize=`${Math.floor(100*factor)}px`;}
+function trendView(view){
+  if(!networkOK||!serverTrend||!view.record||!['good','held'].includes(view.kind))return null;
+  if(serverTrend.to_at!==view.record.captured_at||!Number.isFinite(serverTrend.delta_c)||!Number.isFinite(serverTrend.minutes))return null;
+  if(view.kind==='held'&&recordAge(view.record)>Math.max(freshnessMs,TC06Collection.seconds*1000+90000))return null;
+  const delta=serverTrend.delta_c;
+  const direction=delta>0?'up':delta<0?'down':'flat';
+  const body=direction==='up'?`▲ +${delta.toFixed(1)}℃`:direction==='down'?`▼ ${delta.toFixed(1)}℃`:'— 보합';
+  return {direction,text:`${body} (${serverTrend.minutes}분 전 대비)`};
+}
 function canAnnounceHeld(view){
   return Boolean(settings.voiceWithinInterval&&view.kind==='held'&&networkOK&&view.record&&recordAge(view.record)<=TC06Collection.seconds*1000+90000);
 }
@@ -101,6 +110,10 @@ function render(){
   const displayDetail=uncertain?age:loading?'온도를 불러오는 중입니다':delay?'기본 표시값 38도 · 실측 아님':'수신 이력 없음 · 기본 표시값 38도';
   byId('display-held').hidden=valid;
   byId('display-held').textContent=previousFailure?displayDetail+'\n'+previousFailure:displayDetail;
+  const trend=trendView(view),trendEl=byId('trend'),displayTrendEl=byId('display-trend'),hadDisplayTrend=displayTrendEl?!displayTrendEl.hidden:false;
+  if(trendEl){trendEl.hidden=!trend;if(trend){trendEl.textContent=trend.text;trendEl.dataset.direction=trend.direction;}}
+  if(displayTrendEl){displayTrendEl.hidden=!trend;if(trend){displayTrendEl.textContent=trend.text;displayTrendEl.dataset.direction=trend.direction;}}
+  if(hadDisplayTrend!==(displayTrendEl?!displayTrendEl.hidden:false))fitNumber();
   if(voiceBlocked&&enabled){if(changed||voice.playing)voice.cancel();byId('audio-status').textContent=(loading?'온도 확인 중':age)+' · 음성 안내 대기';}
   else if(changed&&['held','estimated','loading'].includes(lastKind)&&enabled){byId('audio-status').textContent=valid?'최신 실측값 수신 · 다음 주기부터 음성 안내를 재개합니다.':voiceHeld?'설정 간격 이내 마지막 정상값 · 음성 안내를 이어갑니다.':'수신 이력 없음 · 기본 표시값임을 먼저 안내합니다.';}
   byId('speech-start').disabled=enabled;byId('speech-stop').disabled=!enabled;byId('display-speech').textContent=enabled?'음성 중지':'음성 시작';
@@ -111,7 +124,7 @@ function refresh(){
   if(refreshPromise)return refreshPromise;
   lastLookupStartedAt=Date.now();
   refreshPromise=(async()=>{const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),8000);
-    try{const response=await fetch('/api/latest',{cache:'no-store',signal:controller.signal});if(!response.ok)throw Error('server');const data=await response.json();if(!Number.isFinite(Date.parse(data.server_now)))throw Error('time');latest=data.record;serverEstimate=data.estimate||null;serverOffset=Date.parse(data.server_now)-Date.now();rememberNormal(data.last_good);rememberNormal(latest);networkOK=true;TC06Collection.observe(data);lastLookupAt=Date.now();byId('updated').textContent=`조회 ${formatTime(data.server_now)}`;}
+    try{const response=await fetch('/api/latest',{cache:'no-store',signal:controller.signal});if(!response.ok)throw Error('server');const data=await response.json();if(!Number.isFinite(Date.parse(data.server_now)))throw Error('time');latest=data.record;serverEstimate=data.estimate||null;serverTrend=data.trend||null;serverOffset=Date.parse(data.server_now)-Date.now();rememberNormal(data.last_good);rememberNormal(latest);networkOK=true;TC06Collection.observe(data);lastLookupAt=Date.now();byId('updated').textContent=`조회 ${formatTime(data.server_now)}`;}
     catch{networkOK=false;}finally{clearTimeout(timeout);lookupDone=true;render();}
     return networkOK;
   })().finally(()=>{refreshPromise=null;});return refreshPromise;

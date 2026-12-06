@@ -273,3 +273,48 @@ test('SSR page handler injects current and last good temperature for non-JS read
   assert.equal(head.status, 200);
   assert.equal(await head.text(), '');
 });
+
+test('latest API includes 10-minute temperature trend and ignores failed readings', async () => {
+  const { api } = await fixture();
+  // Too old (20 minutes ago) — should not be used as baseline
+  await api(req('ingest', { method: 'POST', body: { record: record(20 * 60_000, { value_c: 590.0 }) } }));
+  // Closest to 10 minutes ago (10m 2s ago)
+  const tenMinAgo = record(10 * 60_000 + 2000, { value_c: 618.5 });
+  await api(req('ingest', { method: 'POST', body: { record: tenMinAgo } }));
+  // Failed OCR reading at 10m exactly — must be ignored
+  await api(req('ingest', { method: 'POST', body: { record: record(10 * 60_000, { status: 'ocr_failed', value_c: null, confidence: 0, source_clock: null }) } }));
+  // Closer reading (5m ago) — should not beat 10m ago
+  await api(req('ingest', { method: 'POST', body: { record: record(5 * 60_000, { value_c: 620.0 }) } }));
+  // Current reading (2s ago): +3.5 C above 10m ago
+  const current = record(2000, { value_c: 622.0 });
+  await api(req('ingest', { method: 'POST', body: { record: current } }));
+
+  const rising = await (await api(req('latest'))).json();
+  assert.equal(rising.trend.direction, 'up');
+  assert.equal(rising.trend.delta_c, 3.5);
+  assert.equal(rising.trend.minutes, 10);
+  assert.equal(rising.trend.from_c, 618.5);
+  assert.equal(rising.trend.to_c, 622.0);
+  assert.equal(rising.trend.to_at, current.captured_at);
+
+  // Falling and flat cases in fresh fixtures
+  const f2 = await fixture();
+  await f2.api(req('ingest', { method: 'POST', body: { record: record(10 * 60_000, { value_c: 624.0 }) } }));
+  await f2.api(req('ingest', { method: 'POST', body: { record: record(1000, { value_c: 622.0 }) } }));
+  const falling = await (await f2.api(req('latest'))).json();
+  assert.equal(falling.trend.direction, 'down');
+  assert.equal(falling.trend.delta_c, -2);
+
+  const f3 = await fixture();
+  await f3.api(req('ingest', { method: 'POST', body: { record: record(8 * 60_000, { value_c: 622.0 }) } }));
+  await f3.api(req('ingest', { method: 'POST', body: { record: record(1000, { value_c: 622.0 }) } }));
+  const flat = await (await f3.api(req('latest'))).json();
+  assert.equal(flat.trend.direction, 'flat');
+  assert.equal(flat.trend.delta_c, 0);
+  assert.equal(flat.trend.minutes, 8);
+
+  const f4 = await fixture();
+  await f4.api(req('ingest', { method: 'POST', body: { record: record(1000, { value_c: 622.0 }) } }));
+  const single = await (await f4.api(req('latest'))).json();
+  assert.equal(single.trend, null);
+});

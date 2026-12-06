@@ -140,3 +140,14 @@ body[data-mode="graph"]:has(#graph-screen[data-theme="light"]) {background:#fff}
 [data-theme="light"] .chart-legend .legend-bridge {border-top-color:var(--chart-gap)}
 [data-theme="light"] .chart-legend .legend-bridge-long {border-top-color:var(--chart-long-gap)}
 [data-theme="light"] .legend-estimate {border-color:var(--chart-estimate)}
+
+/* Temperature trend badge on normal and display screens. */
+.trend{display:flex;justify-content:center;align-items:center;width:max-content;max-width:100%;margin:-4px auto 14px;padding:7px 18px;border:1px solid var(--line);border-radius:999px;font-size:clamp(15px,1.9vw,24px);font-weight:700;font-variant-numeric:tabular-nums;color:var(--muted);background:#152533}
+.trend[data-direction="up"]{color:#ffbd59;border-color:#77582a;background:#2b2112}
+.trend[data-direction="down"]{color:#6dc8ff;border-color:#2a5d7c;background:#102535}
+.trend[data-direction="flat"]{color:var(--muted);border-color:var(--line);background:#152533}
+body:not([data-mode=display]) #display-trend{display:none}
+#display-trend{position:fixed;left:50%;bottom:4.5vh;transform:translateX(-50%);margin:0;padding:8px 22px;border:2px solid var(--display-color);border-radius:999px;color:var(--display-color);font-size:clamp(18px,min(3vw,4.8vh),48px);font-weight:700;line-height:1.25;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:none;opacity:.92}
+body[data-mode=display]:not([data-state=good]) #display-trend{bottom:13.5vh}
+body[data-mode=display] #display-menu:not([hidden])~#display-trend{visibility:hidden}
+@media(max-width:650px){#display-trend{font-size:clamp(15px,4.2vw,24px);padding:6px 14px}body[data-mode=display]:not([data-state=good]) #display-trend{bottom:15vh}}

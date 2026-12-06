@@ -13,6 +13,7 @@
     <section id="monitor-panel" aria-labelledby="asset-title">
       <div class="heading"><div><span class="eyebrow">DECOATER · 온도 감시</span><h1 id="asset-title">TC-06</h1></div><span id="quality" class="badge">불러오는 중</span></div>
       <div class="temperature"><span id="temperature">—</span><span class="unit">℃</span></div>
+      <p id="trend" class="trend" hidden></p>
       <p id="reading-age" class="reading-age">마지막 실측 확인 중</p><p id="status" role="status">온도를 불러오는 중입니다.</p>
       <div class="metadata"><div><span>마지막 판독</span><strong id="captured">—</strong></div><div><span>서버 저장</span><strong id="received">—</strong></div><div><span>다음 음성 안내</span><strong id="countdown">꺼짐</strong></div></div>
       <div class="controls"><button id="speech-start">음성 안내 시작</button><button id="speech-stop" class="secondary" disabled>안내 중지</button><button id="display-mode" class="secondary">숫자 화면</button><button id="graph-mode" class="secondary">온도 그래프</button><button id="analysis-mode" type="button" class="secondary">온도 분석</button><button id="settings-open" class="secondary" aria-controls="settings-panel" aria-expanded="false">설정</button><button id="fullscreen" class="secondary">전체 화면</button><button id="refresh-latest" class="secondary" aria-describedby="refresh-status">지금 새로고침</button></div>
@@ -148,6 +149,7 @@
   </section>
   <nav id="display-menu" aria-label="디스플레이 메뉴" hidden><button id="normal-mode">일반 화면</button><button id="display-settings" class="secondary">설정</button><button id="display-to-graph" class="secondary">그래프</button><button id="display-speech" class="secondary">음성 시작</button><button id="display-fullscreen" class="secondary">전체 화면</button><button id="display-refresh" class="secondary">지금 새로고침</button><p id="display-refresh-status" role="status">방향키로 이동 · 확인 버튼으로 선택</p></nav>
   <p id="display-state" role="status">불러오는 중</p>
+  <p id="display-trend" aria-live="polite" hidden></p>
   <p id="display-held" role="status" hidden></p>
 </body>
 </html>

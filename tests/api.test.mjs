@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createAPI, updateLatest, validateRecord } from '../server/api.mjs';
+import { createPageHandler } from '../server/page.mjs';
 import { MemoryStore } from '../server/memory-store.mjs';
 
 function record(ago=0, extra={}) {
@@ -254,4 +256,20 @@ test('external temperature lookup retries once on transient storage failure', as
   const body = await res.json();
   assert.equal(body.temperature_c, current.value_c);
   assert.equal(failures, 1);
+});
+
+test('SSR page handler injects current and last good temperature for non-JS readers', async () => {
+  const { store, api } = await fixture();
+  const baseHtml = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+  const page = createPageHandler(() => store, () => baseHtml);
+  const current = record(2000, { value_c: 642.5 });
+  await api(req('ingest', { method: 'POST', body: { record: current } }));
+  const res = await page(new Request('https://test.invalid/?mode=normal'));
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.match(html, /<span id="temperature">642\.5<\/span>/);
+  assert.match(html, /TC-06 현재 실측 온도 642\.5℃/);
+  const head = await page(new Request('https://test.invalid/?mode=normal', { method: 'HEAD' }));
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), '');
 });

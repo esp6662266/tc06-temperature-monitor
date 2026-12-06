@@ -28,7 +28,10 @@
                     "temperature_c": { "type": ["number", "null"], "description": "Degrees Celsius. Null for stale or unavailable readings." },
                     "status": { "type": "string", "description": "ok, stale, no_data, or a collector failure status." },
                     "captured_at": { "type": ["string", "null"], "format": "date-time" },
-                    "observed_at": { "type": "string", "format": "date-time" }
+                    "observed_at": { "type": "string", "format": "date-time" },
+                    "last_good_c": { "type": ["number", "null"], "description": "Most recent retained normal reading in degrees Celsius, even when status is stale." },
+                    "last_good_at": { "type": ["string", "null"], "format": "date-time" },
+                    "interval_seconds": { "type": ["integer", "null"], "description": "Configured recording interval in seconds." }
                   }
                 }
               }

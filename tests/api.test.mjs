@@ -226,4 +226,32 @@ test('external temperature lookup supports CORS and only returns fresh normal re
   const failed = await (await read()).json();
   assert.equal(failed.status, 'ocr_failed');
   assert.equal(failed.temperature_c, null);
+  assert.equal(failed.last_good_c, current.value_c);
+  assert.equal(failed.last_good_at, current.captured_at);
+  assert.equal(failed.interval_seconds, 60);
+  assert.match(await (await read('?format=text')).text(), /Last good: 123\.4 °C/);
+
+  const headRes = await read('', 'HEAD');
+  assert.equal(headRes.status, 200);
+  assert.equal(headRes.headers.get('Access-Control-Allow-Origin'), '*');
+  assert.equal(await headRes.text(), '');
+  const optRes = await read('', 'OPTIONS');
+  assert.match(optRes.headers.get('Access-Control-Allow-Headers') || '', /Content-Type/);
+});
+
+test('external temperature lookup retries once on transient storage failure', async () => {
+  const { store, api } = await fixture();
+  const current = record(2000);
+  await api(req('ingest', { method: 'POST', body: { record: current } }));
+  const originalGet = store.get.bind(store);
+  let failures = 0;
+  store.get = async (key, opts) => {
+    if (key === 'latest' && failures === 0) { failures += 1; throw new Error('transient blob outage'); }
+    return originalGet(key, opts);
+  };
+  const res = await api(new Request('https://test.invalid/api/temperature'));
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.temperature_c, current.value_c);
+  assert.equal(failures, 1);
 });

@@ -127,37 +127,64 @@ export function createAPI(getStore) {
     const action = url.pathname.split('/').filter(Boolean).pop();
     const method = request.method;
     if (action === 'temperature') {
-      const headers = { 'Access-Control-Allow-Origin': '*', Allow: 'GET, OPTIONS' };
+      const headers = { 'Access-Control-Allow-Origin': '*', Allow: 'GET, HEAD, OPTIONS' };
       if (method === 'OPTIONS') {
         return new Response(null, { status: 204, headers: {
-          ...headers, 'Access-Control-Allow-Methods': 'GET, OPTIONS',
+          ...headers,
+          'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type, Accept',
         } });
       }
-      if (method !== 'GET') return json({ error: 'GET required' }, 405, headers);
+      if (method !== 'GET' && method !== 'HEAD') return json({ error: 'GET or HEAD required' }, 405, headers);
 
       const asText = url.searchParams.get('format') === 'text';
       try {
-        const stored = await getStore().get('latest', { type: 'json', consistency: 'strong' });
+        const store = getStore();
+        let stored;
+        try {
+          stored = await store.get('latest', { type: 'json', consistency: 'strong' });
+        } catch {
+          await new Promise(done => setTimeout(done, 250));
+          stored = await store.get('latest', { type: 'json', consistency: 'strong' });
+        }
         const now = Date.now();
         const record = stored && !expired(stored, now) ? stored : null;
         const ageMs = record ? now - Date.parse(record.captured_at) : null;
         const fresh = Boolean(record && ageMs >= -30_000 && ageMs <= AGE_MS);
         const status = record ? (fresh ? record.status : 'stale') : 'no_data';
         const temperature = status === 'ok' ? record.value_c : null;
+        let lastGoodRecord = null;
+        try { lastGoodRecord = await lastGood(store, record, now); } catch { /* Best-effort fallback only. */ }
+        let intervalSeconds = null;
+        try { intervalSeconds = (await collection.read())?.interval_seconds ?? null; } catch { /* Best-effort only. */ }
         const data = {
           asset: 'TC-06', temperature_c: temperature, status,
           captured_at: record?.captured_at ?? null, observed_at: new Date(now).toISOString(),
+          last_good_c: lastGoodRecord ? lastGoodRecord.value_c : null,
+          last_good_at: lastGoodRecord ? lastGoodRecord.captured_at : null,
+          interval_seconds: intervalSeconds,
         };
-        if (!asText) return json(data, 200, headers);
+        if (!asText) {
+          if (method === 'HEAD') return new Response(null, { status: 200, headers: {
+            'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
+            'Netlify-CDN-Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...headers,
+          } });
+          return json(data, 200, headers);
+        }
 
+        const textHeaders = { ...headers, 'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'no-store', 'Netlify-CDN-Cache-Control': 'no-store' };
+        if (method === 'HEAD') return new Response(null, { status: 200, headers: textHeaders });
         const reading = temperature === null ? 'unavailable' : temperature + ' °C';
-        return new Response(
-          'TC-06 temperature: ' + reading + '\nStatus: ' + status +
-          '\nCaptured at (UTC): ' + (data.captured_at ?? 'unknown') +
-          '\nChecked at (UTC): ' + data.observed_at + '\n',
-          { headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8',
-            'Cache-Control': 'no-store', 'Netlify-CDN-Cache-Control': 'no-store' } },
-        );
+        const lines = [
+          'TC-06 temperature: ' + reading,
+          'Status: ' + status,
+          'Captured at (UTC): ' + (data.captured_at ?? 'unknown'),
+          'Checked at (UTC): ' + data.observed_at,
+        ];
+        if (data.last_good_c !== null) lines.push('Last good: ' + data.last_good_c + ' °C (' + data.last_good_at + ')');
+        if (data.interval_seconds !== null) lines.push('Interval: ' + data.interval_seconds + 's');
+        return new Response(lines.join('\n') + '\n', { headers: textHeaders });
       } catch {
         return json({ error: 'Temperature temporarily unavailable' }, 503, headers);
       }

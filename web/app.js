@@ -10,13 +10,14 @@ const PALETTES={
  navy:{fg:'#ffffff',bg:'#061a35',label:'남색 · 흰색'},
  yellow:{fg:'#000000',bg:'#ffe600',label:'노랑 · 검정'}
 };
-let settings={volume:0.8,interval:60,color:'white',customColor:'#ffffff',size:90};
+let settings={volume:0.8,interval:60,color:'white',customColor:'#ffffff',size:90,voiceWithinInterval:false};
 try { Object.assign(settings,JSON.parse(localStorage.getItem('tc06-settings-v2')||'{}')); } catch { /* Storage may be disabled on TV. */ }
 settings.volume=Math.max(0,Math.min(1,Number(settings.volume)||0));
 settings.interval=[60,120,300].includes(Number(settings.interval))?Number(settings.interval):60;
 settings.color=[...Object.keys(PALETTES),'custom'].includes(settings.color)?settings.color:'white';
 settings.customColor=/^#[0-9a-f]{6}$/i.test(settings.customColor)?settings.customColor:'#ffffff';
 settings.size=Math.max(50,Math.min(100,Number(settings.size)||90));
+settings.voiceWithinInterval=Boolean(settings.voiceWithinInterval);
 let latest=null,serverOffset=0,networkOK=false,lookupDone=false,enabled=false,nextAnnouncement=0,announcing=false,refreshPromise=null;
 let menuTimer=null,graph=null;
 const minuteMs=60000;
@@ -66,8 +67,11 @@ function readingStatus(loading){
   return result;
 }
 function fitNumber(){if(document.body.dataset.mode!=='display')return;const el=byId('temperature');el.style.fontSize='100px';const held=document.body.dataset.state!=='good';const factor=Math.min(innerWidth*.92/Math.max(el.getBoundingClientRect().width,1),innerHeight*(held ? .68 : .84)/100)*settings.size/100;el.style.fontSize=`${Math.floor(100*factor)}px`;}
+function canAnnounceHeld(view){
+  return Boolean(settings.voiceWithinInterval&&view.kind==='held'&&networkOK&&view.record&&recordAge(view.record)<=TC06Collection.seconds*1000+90000);
+}
 function render(){
-  const view=readingView(),valid=view.kind==='good',held=view.kind==='held',estimated=view.kind==='estimated',loading=view.kind==='loading',uncertain=held||estimated,changed=lastKind!==view.kind;
+  const view=readingView(),valid=view.kind==='good',held=view.kind==='held',estimated=view.kind==='estimated',loading=view.kind==='loading',uncertain=held||estimated,voiceHeld=canAnnounceHeld(view),voiceBlocked=(uncertain&&!voiceHeld)||loading,changed=lastKind!==view.kind;
   document.body.dataset.state=view.kind;
   const text=loading?'—':view.kind==='fallback'?'38':(estimated?'≈':'')+Number(view.value).toFixed(1);
   if(byId('temperature').textContent!==text||changed){byId('temperature').textContent=text;fitNumber();}
@@ -81,7 +85,7 @@ function render(){
   byId('status').textContent=previousFailure?description+'\n'+previousFailure+'.':description;
   byId('captured').textContent=formatTime(view.record?.captured_at);byId('received').textContent=formatTime(view.record?.received_at);
   byId('connection').textContent=connection;
-  byId('countdown').textContent=enabled?(uncertain||loading?'수신 대기':Math.max(0,Math.ceil((nextAnnouncement-Date.now())/1000))+'초'):'꺼짐';
+  byId('countdown').textContent=enabled?(voiceBlocked?'수신 대기':Math.max(0,Math.ceil((nextAnnouncement-Date.now())/1000))+'초'):'꺼짐';
   byId('graph-temperature').textContent=text;byId('graph-quality').textContent=kind;
   const graphRecord=view.record?'마지막 실측 '+ago(view.record)+' · 판독 '+formatTime(view.record.captured_at):loading?'첫 조회 대기':'정상 실측 이력 없음';
   const graphStatus=[connection];
@@ -97,8 +101,8 @@ function render(){
   const displayDetail=uncertain?age:loading?'온도를 불러오는 중입니다':delay?'기본 표시값 38도 · 실측 아님':'수신 이력 없음 · 기본 표시값 38도';
   byId('display-held').hidden=valid;
   byId('display-held').textContent=previousFailure?displayDetail+'\n'+previousFailure:displayDetail;
-  if((uncertain||loading)&&enabled){if(changed||voice.playing)voice.cancel();byId('audio-status').textContent=(loading?'온도 확인 중':age)+' · 음성 안내 대기';}
-  else if(changed&&['held','estimated','loading'].includes(lastKind)&&enabled){byId('audio-status').textContent=valid?'최신 실측값 수신 · 다음 주기부터 음성 안내를 재개합니다.':'수신 이력 없음 · 기본 표시값임을 먼저 안내합니다.';}
+  if(voiceBlocked&&enabled){if(changed||voice.playing)voice.cancel();byId('audio-status').textContent=(loading?'온도 확인 중':age)+' · 음성 안내 대기';}
+  else if(changed&&['held','estimated','loading'].includes(lastKind)&&enabled){byId('audio-status').textContent=valid?'최신 실측값 수신 · 다음 주기부터 음성 안내를 재개합니다.':voiceHeld?'설정 간격 이내 마지막 정상값 · 음성 안내를 이어갑니다.':'수신 이력 없음 · 기본 표시값임을 먼저 안내합니다.';}
   byId('speech-start').disabled=enabled;byId('speech-stop').disabled=!enabled;byId('display-speech').textContent=enabled?'음성 중지':'음성 시작';
   updateHistoryBounds();
   lastKind=view.kind;
@@ -135,10 +139,10 @@ async function announce(){
   if(!enabled||announcing||document.hidden)return;announcing=true;
   try{
     if(!networkOK||Date.now()-lastLookupAt>=TC06Collection.seconds*1000)await refresh();if(!enabled)return;
-    const view=readingView();if(['held','estimated','loading'].includes(view.kind)){byId('audio-status').textContent=`${view.kind==='estimated'?'추정값 · 마지막 실측':'마지막 정상값'} · ${ago(view.record)} 표시 중 · 음성 안내 대기`;return;}
+    const view=readingView();const voiceHeld=canAnnounceHeld(view);if((['held','estimated','loading'].includes(view.kind))&&!voiceHeld){byId('audio-status').textContent=`${view.kind==='estimated'?'추정값 · 마지막 실측':'마지막 정상값'} · ${ago(view.record)} 표시 중 · 음성 안내 대기`;return;}
     const valid=view.kind==='good',value=view.value;
-    const played=await voice.say(value,settings.volume,view.kind);
-    if(played&&enabled)byId('audio-status').textContent=`${valid?'실제 수신 온도':'기본 표시값 38도'} · 웹 숫자 TTS · ${settings.interval/60}분마다 한국어 여성 음성 안내`;
+    const played=await voice.say(value,settings.volume,voiceHeld?'good':view.kind);
+    if(played&&enabled)byId('audio-status').textContent=`${valid?'실제 수신 온도':voiceHeld?'마지막 정상값('+ago(view.record)+')':'기본 표시값 38도'} · 웹 숫자 TTS · ${settings.interval/60}분마다 한국어 여성 음성 안내`;
   }catch(error){byId('audio-status').textContent=error.message||'음성 시작을 다시 눌러 주세요.';}
   finally{announcing=false;}
 }
@@ -174,12 +178,13 @@ function revealMenu(focusFirst=false){
   if(focusFirst&&!menu.contains(document.activeElement))menu.querySelector('button:not(:disabled)')?.focus();
   menuTimer=setTimeout(()=>{if(!menu.contains(document.activeElement))menu.hidden=true;},5000);
 }
-function applySettings(){for(const key of ['volume','interval','color','size'])byId(key).value=settings[key];byId('custom-color').value=settings.customColor;byId('custom-color').hidden=settings.color!=='custom';voice.setVolume(settings.volume);const palette=settings.color==='custom'?{fg:settings.customColor,bg:'#000000'}:PALETTES[settings.color];document.documentElement.style.setProperty('--display-color',palette.fg);document.documentElement.style.setProperty('--display-bg',palette.bg);fitNumber();}
+function applySettings(){for(const key of ['volume','interval','color','size'])byId(key).value=settings[key];const intervalVoice=byId('voice-within-interval');if(intervalVoice)intervalVoice.checked=settings.voiceWithinInterval;byId('custom-color').value=settings.customColor;byId('custom-color').hidden=settings.color!=='custom';voice.setVolume(settings.volume);const palette=settings.color==='custom'?{fg:settings.customColor,bg:'#000000'}:PALETTES[settings.color];document.documentElement.style.setProperty('--display-color',palette.fg);document.documentElement.style.setProperty('--display-bg',palette.bg);fitNumber();}
 function openSettings(){setMode('normal');byId('settings-panel').open=true;byId('settings-panel').scrollIntoView({block:'start'});byId('volume').focus();}
 for(const id of ['settings-open','graph-settings','display-settings'])byId(id).addEventListener('click',openSettings);
 byId('settings-panel').addEventListener('toggle',()=>byId('settings-open').setAttribute('aria-expanded',String(byId('settings-panel').open)));
 for(const key of ['volume','interval','color','size'])byId(key).addEventListener('input',()=>{settings[key]=key==='color'?byId(key).value:Number(byId(key).value);try{localStorage.setItem('tc06-settings-v2',JSON.stringify(settings));}catch{}if(key==='interval')nextAnnouncement=Date.now()+settings.interval*1000;applySettings();});
 byId('custom-color').addEventListener('input',()=>{settings.customColor=byId('custom-color').value;settings.color='custom';try{localStorage.setItem('tc06-settings-v2',JSON.stringify(settings));}catch{}applySettings();});
+byId('voice-within-interval')?.addEventListener('change',()=>{settings.voiceWithinInterval=byId('voice-within-interval').checked;try{localStorage.setItem('tc06-settings-v2',JSON.stringify(settings));}catch{}render();});
 for(const id of ['refresh-latest','display-refresh'])byId(id).addEventListener('click',manualRefresh);
 byId('graph-refresh').addEventListener('click',refreshGraph);
 byId('speech-start').addEventListener('click',start);byId('speech-stop').addEventListener('click',stop);byId('display-speech').addEventListener('click',()=>enabled?stop():start());

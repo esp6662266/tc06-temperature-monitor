@@ -23,6 +23,7 @@
         <label>음성 반복 간격<select id="interval"><option value="60">1분</option><option value="120">2분</option><option value="300">5분</option></select></label>
         <label>숫자 화면 색상 조합<select id="color"><option value="white">검정 바탕 · 흰 숫자</option><option value="amber">검정 바탕 · 노란 숫자 ★ 추천</option><option value="mint">검정 바탕 · 민트 숫자</option><option value="cyan">검정 바탕 · 하늘 숫자</option><option value="orange">검정 바탕 · 주황 숫자</option><option value="navy">남색 바탕 · 흰 숫자</option><option value="yellow">노랑 바탕 · 검정 숫자</option><option value="custom">검정 바탕 · 직접 선택</option></select><input id="custom-color" type="color" aria-label="직접 숫자 색상 선택" value="#ffffff"><span class="color-preview" aria-hidden="true">123.4</span><small>색상 미리보기 · 예시 숫자</small></label>
         <label>숫자 화면 숫자 크기<input id="size" aria-label="숫자 크기" type="range" min="50" max="100" value="90" step="5"></label>
+        <label class="check-label"><input id="voice-within-interval" type="checkbox">기록 간격 이내 마지막 정상 온도도 음성 안내</label>
       </div></details>
       <details id="collection-panel" class="settings"><summary>서버 기록 간격 · 사용량 절감</summary>
         <p class="note">모든 수집 PC와 홈페이지에 공통으로 적용됩니다. 수집기 0.7.0 이상이 필요합니다.</p>

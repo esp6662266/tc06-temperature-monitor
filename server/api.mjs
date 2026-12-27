@@ -27,8 +27,27 @@ function csvCell(value, numeric = false) {
 function json(data, status = 200, extra = {}) {
   return new Response(JSON.stringify(data), { status, headers: {
     'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
-    'Netlify-CDN-Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...extra,
+    'Netlify-CDN-Cache-Control': 'no-store', 'Netlify-Vary': 'query', 'X-Content-Type-Options': 'nosniff', ...extra,
   }});
+}
+
+// Only opt-in automatic, public reads can share a short CDN response.
+// Never extend the measurement's 150-second validity, nor cache errors or writes.
+function sharedRead(url, record, now) {
+  if (url.searchParams.get('shared') !== '1' || record?.status !== 'ok') return {};
+  const age = now - Date.parse(record.captured_at);
+  const ttl = Math.min(15, Math.floor((AGE_MS - age) / 1000));
+  return Number.isFinite(age) && age >= 0 && ttl > 0
+    ? {'Netlify-CDN-Cache-Control': `public, durable, max-age=${ttl}, must-revalidate`}
+    : {};
+}
+function sharedTrend(url, result, now) {
+  if (url.searchParams.get('shared') !== '1' || (result.status || 200) !== 200) return {};
+  const day = url.searchParams.get('day');
+  // Bounded cache near KST midnight so 30-day retention is never extended.
+  const toMidnight = 86400000 - ((now + 9 * 3600000) % 86400000);
+  const ttl = Math.min(day && day < dayKST(now) ? 60 : 15, Math.floor(toMidnight/1000));
+  return ttl > 0 ? {'Netlify-CDN-Cache-Control': `public, durable, max-age=${ttl}, must-revalidate`} : {};
 }
 
 async function bodyJSON(request) {
@@ -278,7 +297,7 @@ export function createAPI(getStore) {
         const trendAnchor = fresh && normal(record, now) ? record : last_good;
         let trend=null;try{trend=await recentTrend(store,trendAnchor,now);}catch{/* Optional trend cannot hide real records on failure. */}
         let collection_settings=null;try{collection_settings=await collection.read();}catch{/* A settings outage must not hide real readings. */}
-        return json({ collection_settings, retention_days: RETENTION_DAYS, oldest_day: oldestDay(now), record, last_good, estimate, trend, server_now: new Date(now).toISOString(), max_age_ms: AGE_MS, fresh });
+        return json({ collection_settings, retention_days: RETENTION_DAYS, oldest_day: oldestDay(now), record, last_good, estimate, trend, server_now: new Date(now).toISOString(), max_age_ms: AGE_MS, fresh }, 200, sharedRead(url, record, now));
       }
       if (action === 'audio') return json({ error: '웹 숫자 TTS로 전환되어 서버 음성 저장을 종료했습니다' }, 410);
       if (action === 'retention') return json({ retention_days: RETENTION_DAYS, oldest_day: oldestDay(), timezone: 'Asia/Seoul',
@@ -291,7 +310,7 @@ export function createAPI(getStore) {
           span:Number(url.searchParams.get('span')||360),
           asOf:url.searchParams.get('as_of'),
         },now);
-        return json(result,result.status||200);
+        return json(result,result.status||200,sharedTrend(url,result,now));
       }
       if (action === 'analysis') {
         const result = await getAnalysis(store, {

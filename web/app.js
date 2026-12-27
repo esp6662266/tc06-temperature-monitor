@@ -120,11 +120,11 @@ function render(){
   updateHistoryBounds();
   lastKind=view.kind;
 }
-function refresh(){
+function refresh(manual=false){
   if(refreshPromise)return refreshPromise;
   lastLookupStartedAt=Date.now();
   refreshPromise=(async()=>{const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),8000);
-    try{const response=await fetch('/api/latest',{cache:'no-store',signal:controller.signal});if(!response.ok)throw Error('server');const data=await response.json();if(!Number.isFinite(Date.parse(data.server_now)))throw Error('time');latest=data.record;serverEstimate=data.estimate||null;serverTrend=data.trend||null;serverOffset=Date.parse(data.server_now)-Date.now();rememberNormal(data.last_good);rememberNormal(latest);networkOK=true;TC06Collection.observe(data);lastLookupAt=Date.now();byId('updated').textContent=`조회 ${formatTime(data.server_now)}`;}
+    try{const response=await fetch(manual?'/api/latest':'/api/latest?shared=1',{cache:'no-store',signal:controller.signal});if(!response.ok)throw Error('server');const data=await response.json();if(!Number.isFinite(Date.parse(data.server_now)))throw Error('time');latest=data.record;serverEstimate=data.estimate||null;serverTrend=data.trend||null;const age=Number(response.headers.get('Age')||0);serverOffset=Date.parse(data.server_now)+(Number.isFinite(age)&&age>=0?age*1000:0)-Date.now();rememberNormal(data.last_good);rememberNormal(latest);networkOK=true;TC06Collection.observe(data);lastLookupAt=Date.now();byId('updated').textContent=`조회 ${formatTime(data.server_now)}`;}
     catch{networkOK=false;}finally{clearTimeout(timeout);lookupDone=true;render();}
     return networkOK;
   })().finally(()=>{refreshPromise=null;});return refreshPromise;
@@ -133,7 +133,7 @@ async function manualRefresh(){
   const buttons=['refresh-latest','display-refresh'].map(byId),labels=buttons.map(button=>button.textContent);
   for(const button of buttons){button.disabled=true;button.textContent='재조회 중…';}
   for(const id of ['refresh-status','display-refresh-status']){byId(id).textContent='최신 온도를 다시 조회하고 있습니다…';byId(id).dataset.state='loading';}
-  try{await refresh();for(const id of ['refresh-status','display-refresh-status']){byId(id).textContent=networkOK?`재조회 완료 · 자동 조회는 ${TC06Collection.label}마다 계속됩니다.`:`재조회 실패 · 인터넷 연결을 확인해 주세요. 자동 조회는 ${TC06Collection.label}마다 다시 시도합니다.`;byId(id).dataset.state=networkOK?'success':'error';}}
+  try{await refresh(true);for(const id of ['refresh-status','display-refresh-status']){byId(id).textContent=networkOK?`재조회 완료 · 자동 조회는 ${TC06Collection.lookupLabel}마다 계속됩니다.`:`재조회 실패 · 인터넷 연결을 확인해 주세요. 자동 조회는 ${TC06Collection.lookupLabel}마다 다시 시도합니다.`;byId(id).dataset.state=networkOK?'success':'error';}}
   finally{buttons.forEach((button,index)=>{button.disabled=false;button.textContent=labels[index];});}
 }
 async function refreshGraph(){
@@ -143,7 +143,7 @@ async function refreshGraph(){
   status.dataset.state='loading';
   status.textContent='최신 온도와 그래프 이력을 조회 중입니다…';
   try{
-    const [latest,trend]=await Promise.all([refresh(),graph.load(true)]);
+    const [latest,trend]=await Promise.all([refresh(true),graph.load(true,false,true)]);
     status.textContent=`최신 온도 ${latest?'갱신':'조회 실패'} · 그래프 이력 ${trend===null?'조회 조건 변경':trend?'갱신':'조회 실패'}`;
     status.dataset.state=latest&&trend!==false?'success':'error';
   }finally{button.disabled=false;}
@@ -151,7 +151,7 @@ async function refreshGraph(){
 async function announce(){
   if(!enabled||announcing||document.hidden)return;announcing=true;
   try{
-    if(!networkOK||Date.now()-lastLookupAt>=TC06Collection.seconds*1000)await refresh();if(!enabled)return;
+    if(Date.now()-lastLookupStartedAt>=TC06Collection.lookupSeconds*1000)await refresh();if(!enabled)return;
     const view=readingView();const voiceHeld=canAnnounceHeld(view);if((['held','estimated','loading'].includes(view.kind))&&!voiceHeld){byId('audio-status').textContent=`${view.kind==='estimated'?'추정값 · 마지막 실측':'마지막 정상값'} · ${ago(view.record)} 표시 중 · 음성 안내 대기`;return;}
     const valid=view.kind==='good',value=view.value;
     const played=await voice.say(value,settings.volume,voiceHeld?'good':view.kind);
@@ -259,9 +259,9 @@ async function downloadHistory(){
 updateHistoryBounds();
 byId('history-day').addEventListener('input',()=>{historyDateSelected=true;if(!historyPending)historyMessage('한국시간 기준 오늘을 포함한 최근 30일의 기록을 받을 수 있습니다.');});
 byId('download').addEventListener('click',downloadHistory);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){voice.cancel();}else{refresh();graph?.load();}});window.addEventListener('offline',()=>{networkOK=false;lookupDone=true;render();});window.addEventListener('online',()=>{refresh();graph?.load(true);});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){voice.cancel();}else{if(Date.now()-lastLookupStartedAt>=TC06Collection.lookupSeconds*1000)refresh();graph?.load();}});window.addEventListener('offline',()=>{networkOK=false;lookupDone=true;render();});window.addEventListener('online',()=>{refresh();graph?.load(true);});
 function checkAutoRefresh(){
-  const now=Date.now(),interval=TC06Collection.seconds*1000;
+  const now=Date.now(),interval=TC06Collection.lookupSeconds*1000;
   const minuteAligned=interval===minuteMs;
   setTimeout(checkAutoRefresh,1000-now%1000);
   if(interval!==graphRefreshInterval){
@@ -272,12 +272,12 @@ function checkAutoRefresh(){
   const graphDue=now>=nextGraphRefresh;
   if(graphDue)nextGraphRefresh=minuteAligned?nextMinute(now):now+interval;
   if(document.hidden)return;
-  if(minuteAligned?graphDue:now-lastLookupStartedAt>=interval)refresh();
+  if((minuteAligned?graphDue:now-lastLookupStartedAt>=interval)&&now-lastLookupStartedAt>=Math.min(interval,5000))refresh();
   if(document.body.dataset.mode==='graph'){
     const countdown=byId('graph-refresh-seconds');
     const remaining=Math.ceil((nextGraphRefresh-now)/1000)+'초';
     if(countdown&&countdown.textContent!==remaining)countdown.textContent=remaining;
-    if(graphDue)graph?.load(true);
+    if(graphDue&&graph?.followToday)graph.load(true);
   }
 }
 setInterval(()=>{render();if(enabled&&Date.now()>=nextAnnouncement){nextAnnouncement=Date.now()+settings.interval*1000;announce();}},1000);

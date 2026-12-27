@@ -78,7 +78,7 @@
 
 ## 홈페이지 기록 간격 (0.7.0)
 
-`GET /api/settings`는 `{interval_seconds,revision,updated_at}`를 반환한다. 저장 전 기본은 60초다. 설정 GET만 Netlify CDN에서 최대 60초 캐시하며 브라우저/API 측정 응답은 기존 no-store를 유지한다.
+`GET /api/settings`는 `{interval_seconds,revision,updated_at}`를 반환한다. 저장 전 기본은 60초다. 설정 GET은 Netlify CDN에서 최대 60초 캐시한다. 자동 웹 조회 전용 `GET /api/latest?shared=1`의 정상 실측 응답은 최대 15초 및 150초 신선도 경계 내에서 CDN durable 캐시한다. 일반 `/api/latest`, `/api/temperature`, 저장·실패·만료 응답 및 브라우저 캐시는 기존 no-store를 유지한다. 자동 그래프 `shared=1`은 오늘 최대 15초, 과거 날짜 최대 60초(한국시간 자정 보관 경계 내)만 공유 캐시한다. 수동 조회는 `shared` 없이 실행한다.
 
 `POST /api/settings`의 JSON은 `{interval_seconds:600,revision:현재리비전}`이다. 정수 30~3600초만 허용한다. 공개 온도 접속 정책을 유지하며 Origin이 다른 웹사이트 요청은 403, 잘못된 값은 400, 동시 변경/오래된 revision은 409, 저장소 장애는 503이다. 저장은 ETag 조건부 쓰기로 충돌을 막고 새 revision을 반환한다. 응답이 불확실하면 GET으로 설정부터 확인한다.
 

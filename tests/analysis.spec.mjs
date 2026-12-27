@@ -68,7 +68,7 @@ function analysisFixture() {
 
 test('analysis tab compares temperature summaries and traces an event with indicators', async ({ page }) => {
   await page.clock.setFixedTime(new Date(now));
-  await page.route('**/api/latest', route => route.fulfill({json: {server_now: now, record: null}}));
+  await page.route('**/api/latest*', route => route.fulfill({json: {server_now: now, record: null}}));
   const fixture = analysisFixture();
   await page.route('**/api/analysis?**', route => route.fulfill({json: fixture}));
   await page.route('**/api/trend?**', route => {

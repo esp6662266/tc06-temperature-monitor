@@ -4,6 +4,16 @@ window.TC06Collection=(()=>{
   const valid=n=>Number.isSafeInteger(n)&&n>=30&&n<=3600;
   const label=n=>n%60===0?`${n/60}분`:`${n}초`;
   let current=null,busy=false,dirty=false,draftRevision=null,applied=null,recordAt=null;
+  const lookupOptions=[0,60,120,300,600];
+  let lookup=0;
+  try{const saved=Number(localStorage.getItem('tc06-lookup-seconds')||0);if(lookupOptions.includes(saved))lookup=saved;}catch{}
+  const lookupSeconds=()=>lookup||current?.interval_seconds||60;
+  el('lookup-seconds').value=String(lookup);
+  el('lookup-seconds').addEventListener('change',()=>{
+    const value=Number(el('lookup-seconds').value);if(!lookupOptions.includes(value))return;
+    lookup=value;try{localStorage.setItem('tc06-lookup-seconds',String(lookup));}catch{}
+    el('refresh-status').removeAttribute('data-state');el('display-refresh-status').removeAttribute('data-state');status();preview();
+  });
   function preview(){
     const n=Number(el('collection-seconds').value);
     const volume=el('collection-volume');
@@ -12,14 +22,14 @@ window.TC06Collection=(()=>{
       return;
     }
     const count=Math.ceil(86400/n).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'});
-    volume.textContent=`하루 약 ${count}건 기록 · 이 화면도 ${label(n)}마다 조회`;
+    volume.textContent=`하루 약 ${count}건 기록 · 화면 조회 ${label(lookup||n)} 간격`;
     if(n>60)volume.textContent+=' · 연속 1분 실측이 부족한 구간에서는 5·30분 이동평균, 볼린저 밴드, MACD가 표시되지 않습니다.';
   }
   function status(){
     el('collection-current').textContent=current?`서버 설정: ${label(current.interval_seconds)}`:'서버 설정 확인 중';
     el('collection-applied').textContent=applied?`PC의 마지막 기록: ${label(applied)} 간격 적용 · ${new Date(recordAt).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})}`:'PC 적용 미확인 · 0.7.0 이상 수집기의 새 기록이 필요합니다.';
-    el('recording-policy').textContent=current?`${label(current.interval_seconds)} 간격 기록·조회 설정 · 한국시간 표시`:'기록 간격 확인 중 · 한국시간 표시';
-    if(current&&!el('refresh-status').dataset.state)el('refresh-status').textContent=`온도는 ${label(current.interval_seconds)}마다 자동 조회합니다.`;
+    el('recording-policy').textContent=current?`서버 기록 ${label(current.interval_seconds)} · 화면 조회 ${label(lookupSeconds())} · 한국시간 표시`:'기록 간격 확인 중 · 한국시간 표시';
+    if(current&&!el('refresh-status').dataset.state)el('refresh-status').textContent=`온도는 ${label(lookupSeconds())}마다 자동 조회합니다.`;
     el('collection-save').disabled=busy||!current;
   }
   function accept(value){
@@ -69,5 +79,5 @@ window.TC06Collection=(()=>{
     finally{setBusy(false);}
   });
   status();preview();
-  return {observe,get seconds(){return current?.interval_seconds||60;},get label(){return label(this.seconds);}};
+  return {observe,get seconds(){return current?.interval_seconds||60;},get label(){return label(this.seconds);},get lookupSeconds(){return lookupSeconds();},get lookupLabel(){return label(lookupSeconds());}};
 })();

@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 
 async function fixture(page,seconds=60){
   let setting={interval_seconds:seconds,revision:1,updated_at:new Date().toISOString()},reads=0,writes=0,mode='ok';
-  await page.route('**/api/latest',route=>{reads++;const at=new Date().toISOString();return route.fulfill({json:{collection_settings:setting,server_now:at,record:{id:'synthetic-collection',status:'ok',value_c:123.4,captured_at:at,received_at:at,record_interval_seconds:seconds,collector_version:'0.7.0'}}});});
+  await page.route('**/api/latest*',route=>{reads++;const at=new Date().toISOString();return route.fulfill({json:{collection_settings:setting,server_now:at,record:{id:'synthetic-collection',status:'ok',value_c:123.4,captured_at:at,received_at:at,record_interval_seconds:seconds,collector_version:'0.7.0'}}});});
   await page.route('**/api/settings',route=>{
     if(route.request().method()==='POST'){
       writes++;
@@ -63,7 +63,23 @@ test('five-minute setting bounds automatic and voice reads and keeps original fr
 });
 test('legacy records do not claim PC interval was applied',async({page})=>{
   await fixture(page,300);
-  await page.route('**/api/latest',route=>route.fulfill({json:{collection_settings:{interval_seconds:300,revision:1},server_now:new Date().toISOString(),record:null}}));
+  await page.route('**/api/latest*',route=>route.fulfill({json:{collection_settings:{interval_seconds:300,revision:1},server_now:new Date().toISOString(),record:null}}));
   await page.goto('/?mode=normal');await page.locator('#collection-panel summary').click();
   await expect(page.locator('#collection-applied')).toContainText('PC 적용 미확인');
+});
+
+test('local ten-minute lookup preserves one-minute recording and manual refresh',async({page})=>{
+  const state=await fixture(page,60);await page.clock.install();await page.goto('/?mode=normal');
+  await expect(page.locator('#temperature')).toHaveText('123.4');
+  await page.locator('#collection-panel summary').click();
+  await page.locator('#lookup-seconds').selectOption('600');
+  await expect(page.locator('#collection-current')).toContainText('1분');
+  await expect(page.locator('#refresh-status')).toContainText('10분');
+  await page.clock.fastForward(180000);expect(state.reads).toBe(1);
+  await expect(page.locator('#quality')).toContainText('마지막 정상값');
+  expect(state.writes).toBe(0);
+  await page.locator('#refresh-latest').click();await expect.poll(()=>state.reads).toBe(2);
+  await page.reload();await page.locator('#collection-panel summary').click();
+  await expect(page.locator('#lookup-seconds')).toHaveValue('600');
+  await expect(page.locator('#collection-current')).toContainText('1분');
 });

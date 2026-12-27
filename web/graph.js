@@ -122,10 +122,10 @@
     updateStatus(){
       if(!this.data||this.pending||this.error)return;
       const {server_now,samples,invalid_samples,estimates}=this.data;
-      const interval=window.TC06Collection?.label||'1분';
+      const interval=window.TC06Collection?.lookupLabel||'1분';
       $('graph-status').textContent=`조회 ${stamp.format(new Date(server_now))} · 실측 ${samples.toLocaleString('ko-KR')}건 · 판독 실패 ${invalid_samples}건 · 추정 ${estimates?.length||0}건 · ${interval}마다 갱신`;
     }
-    async load(force=false,keepWindow=false){
+    async load(force=false,keepWindow=false,manual=false){
       if(document.body.dataset.mode!=='graph'||document.hidden)return false;
       if(this.followToday)$('graph-day').value=day(this.now());
       const date=$('graph-day').value;if(!date)return false;
@@ -134,6 +134,7 @@
       const params=new URLSearchParams({day:date,minutes:this.minutes,span:this.span});
       if(this.anchorEnd)params.set('as_of',this.anchorEnd);
       else if(keepWindow&&this.followToday&&this.lastWindow?.key===rangeKey)params.set('as_of',this.lastWindow.end);
+      if(!manual)params.set('shared','1');
       const requestKey=params.toString();
       if(this.pendingKey===requestKey&&this.pending)return this.pending;
       if(!force&&this.key===key&&Date.now()-this.loadedAt<30000){this.draw();return !this.error;}

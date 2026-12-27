@@ -318,3 +318,19 @@ test('latest API includes 10-minute temperature trend and ignores failed reading
   const single = await (await f4.api(req('latest'))).json();
   assert.equal(single.trend, null);
 });
+
+test('only opted-in fresh automatic reads have bounded durable cache; ingest and manual read remain no-store',async()=>{
+  const {api}=await fixture();
+  const normal=record(144000);
+  const write=await api(req('ingest',{method:'POST',body:{record:normal}}));
+  assert.equal(write.headers.get('Netlify-CDN-Cache-Control'),'no-store');
+  const shared=await api(req('latest?shared=1'));
+  const ttl=Number(shared.headers.get('Netlify-CDN-Cache-Control').match(/max-age=(\d+)/)?.[1]);
+  assert.ok(ttl>0&&ttl<=6);
+  assert.equal(shared.headers.get('Cache-Control'),'no-store');
+  assert.equal(shared.headers.get('Netlify-Vary'),'query');
+  assert.equal((await api(req('latest'))).headers.get('Netlify-CDN-Cache-Control'),'no-store');
+  const failed=record(0,{status:'ocr_failed',value_c:null,confidence:0});
+  await api(req('ingest',{method:'POST',body:{record:failed}}));
+  assert.equal((await api(req('latest?shared=1'))).headers.get('Netlify-CDN-Cache-Control'),'no-store');
+});

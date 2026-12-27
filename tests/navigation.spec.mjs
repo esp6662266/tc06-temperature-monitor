@@ -4,7 +4,7 @@ import {test,expect} from '@playwright/test';
 function reading(value=123.4){const at=new Date().toISOString();return{record:{id:'navigation-fixture',status:'ok',value_c:value,captured_at:at,received_at:at},server_now:at};}
 
 test('display menu works with only remote keys and remains visible while focused',async({page})=>{
-  await page.route('**/api/latest',route=>route.fulfill({json:reading()}));
+  await page.route('**/api/latest*',route=>route.fulfill({json:reading()}));
   await page.clock.install();await page.goto('/');
   await expect(page.locator('#temperature')).toHaveText('123.4');
   await page.keyboard.press('Enter');await expect(page.locator('#normal-mode')).toBeFocused();
@@ -16,7 +16,7 @@ test('display menu works with only remote keys and remains visible while focused
 });
 
 test('pointer menu still hides after five seconds and arrow navigation wraps through actions',async({page})=>{
-  await page.route('**/api/latest',route=>route.fulfill({json:reading()}));
+  await page.route('**/api/latest*',route=>route.fulfill({json:reading()}));
   await page.clock.install();await page.goto('/');
   await expect(page.locator('#temperature')).toHaveText('123.4');
   await page.locator('#temperature').click();await expect(page.locator('#display-menu')).toBeVisible();
@@ -34,7 +34,7 @@ test('pointer menu still hides after five seconds and arrow navigation wraps thr
 test('manual refresh shares an in-flight automatic lookup and restores controls on success or failure',async({page})=>{
   let count=0,hold=false,offline=false,release;
   const pending=new Promise(resolve=>{release=resolve;});
-  await page.route('**/api/latest',async route=>{count++;if(hold)await pending;return offline?route.abort():route.fulfill({json:reading(234.5)});});
+  await page.route('**/api/latest*',async route=>{count++;if(hold)await pending;return offline?route.abort():route.fulfill({json:reading(234.5)});});
   await page.goto('/?mode=normal');await expect(page.locator('#temperature')).toHaveText('234.5');expect(count).toBe(1);
   hold=true;await page.evaluate(()=>{window.pendingAutomaticLookup=refresh();});await expect.poll(()=>count).toBe(2);
   await page.locator('#refresh-latest').click();await expect(page.locator('#refresh-latest')).toBeDisabled();
@@ -48,7 +48,7 @@ test('manual refresh shares an in-flight automatic lookup and restores controls 
 });
 
 test('numeric menu refresh is selectable by remote keys and keeps the reading state policy',async({page})=>{
-  let value=123.4,count=0;await page.route('**/api/latest',route=>{count++;return route.fulfill({json:reading(value)});});
+  let value=123.4,count=0;await page.route('**/api/latest*',route=>{count++;return route.fulfill({json:reading(value)});});
   await page.goto('/');await expect(page.locator('#temperature')).toHaveText('123.4');value=345.6;
   await page.keyboard.press('Enter');await page.keyboard.press('End');await expect(page.locator('#display-refresh')).toBeFocused();
   await page.keyboard.press('Enter');await expect(page.locator('#temperature')).toHaveText('345.6');await expect(page.locator('body')).toHaveAttribute('data-mode','display');
@@ -57,7 +57,7 @@ test('numeric menu refresh is selectable by remote keys and keeps the reading st
 });
 
 test('new controls remain inside phone, narrow desktop and TV viewports',async({page})=>{
-  await page.route('**/api/latest',route=>route.fulfill({json:reading()}));
+  await page.route('**/api/latest*',route=>route.fulfill({json:reading()}));
   for(const viewport of [{width:390,height:844},{width:887,height:1200},{width:1920,height:1080}]){
     await page.setViewportSize(viewport);await page.goto('/?mode=normal');
     await expect(page.locator('#temperature')).toHaveText('123.4');
@@ -78,7 +78,7 @@ test('new controls remain inside phone, narrow desktop and TV viewports',async({
 
 test('open remote menu keeps the reading age visible above it without covering its buttons',async({page})=>{
   const at=new Date(),captured=new Date(at-7*60000).toISOString();
-  await page.route('**/api/latest',route=>route.fulfill({json:{
+  await page.route('**/api/latest*',route=>route.fulfill({json:{
     record:null,last_good:{id:'held-menu-fixture',status:'ok',value_c:123.4,captured_at:captured,received_at:captured},server_now:at.toISOString()
   }}));
   for(const viewport of [{width:390,height:844},{width:1920,height:1080}]){

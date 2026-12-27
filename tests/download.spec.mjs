@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 const now = new Date('2026-10-22T03:00:00Z');
 async function dashboard(page) {
   await page.clock.install({time:now});
-  await page.route('**/api/latest',route=>route.fulfill({json:{
+  await page.route('**/api/latest*',route=>route.fulfill({json:{
     record:{id:'download-fixture',status:'ok',value_c:123.4,captured_at:now.toISOString(),received_at:now.toISOString()},
     server_now:now.toISOString()
   }}));
@@ -83,7 +83,7 @@ test('CSV pending requests are not duplicated and time out with retry available'
 test('CSV default date follows server time at KST midnight while an explicit selection is preserved',async({page})=>{
   await page.clock.install({time:new Date('2026-10-22T15:01:00Z')});
   let serverNow='2026-10-22T14:59:00Z';
-  await page.route('**/api/latest',route=>route.fulfill({json:{record:null,server_now:serverNow}}));
+  await page.route('**/api/latest*',route=>route.fulfill({json:{record:null,server_now:serverNow}}));
   await page.goto('/?mode=normal');
   await expect(page.locator('#connection')).toHaveText('서버 연결됨');
   await expect(page.locator('#history-day')).toHaveValue('2026-10-22');

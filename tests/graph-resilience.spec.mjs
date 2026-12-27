@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 // Synthetic browser responses only; these tests never upload temperature records.
 async function mockReadings(page) {
   const requests={latest:0,trend:[]};
-  await page.route('**/api/latest',route=>{
+  await page.route('**/api/latest*',route=>{
     requests.latest++;
     const at=new Date().toISOString();
     return route.fulfill({json:{record:{id:'graph-settings-fixture',status:'ok',value_c:123.4,captured_at:at,received_at:at},server_now:at}});

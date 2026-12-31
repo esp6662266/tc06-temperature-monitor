@@ -24,3 +24,12 @@ GPT Site 기존 로컬 코드 `tc06-live/app/mcp/route.ts`, `app/temperature.ts`
 3. 실제 검증된 MCP 주소를 대상으로 `node scripts/package-mcp-plugin.mjs https://<검증된-사이트>.netlify.app/mcp /tmp/tc06-route-selector.zip`. 패키지 내부 `plugin.json`, `mcp.json`, skill, 로고만 확인한다. 아직 검증되지 않은 URL로 설치하지 않는다. 비공개 개인 플러그인으로 연결한다(신규 GPT Site 생성 필요 없음). 기존 Site의 canonical 도구를 별도로 유지한다.
 4. 스마트폰 ChatGPT(Dots)에서 본인이 두 명령을 각각 실제 호출한다. **Netlify만** 선택 시 GPT Site를 호출하지 않았음을 도구명/route로 확인. 두 경로의 캡처·조회 시각과 상태를 비교하되, 사이에 새 수집이 있으면 그 차이를 표시한다. PC나 모바일 화면 크기 에뮬레이션은 실기기 성공이 아니다. 아직 미검증이면 상태를 미확인으로 기록한다.
 5. 사용자 확인 이후 필요 시 별도 운영 배포/정식 연결을 진행한다. GPT Site 제거는 이 단계의 범위 밖이다. 새 Netlify MCP가 스마트폰에서 정상 동작함을 확인하고 사용자 요청을 받은 뒤에만 다음 버전에서 제거를 검토한다.
+
+## 2026-12-31 개발/미리보기 검증 결과
+
+- 개발 브랜치 `feat/mcp-dual-route`, 미리보기 소스 `5a2ccb4a745ca871539071e82dbd3c0df7343bdd` (`main` 변경 없음).
+- `npm test` 85/85 통과(실제 SDK HTTP client loopback 포함), `npm run test:web` 70/70 통과. 운영 데이터/실제 온도 시험 입력 없음.
+- 기존 Free Legacy 사이트에서 단 한 번 정상 draft 배포. `netlify deploy --build --context deploy-preview --site 67ba3ef2-67cd-4fdb-afdb-bd303748108c --dir web --functions netlify/functions --json` (`--prod` 미사용). 직전 `--no-build`와 context의 비호환 실행은 실제 배포 전 CLI 단계에서 거부됨.
+- 미리보기 `https://6b3626f35d6f216056b7df23--tc06-temperature-monitor.netlify.app/mcp` (deploy `6b3626f35d6f216056b7df23`). 기존 공개 배포 ID `6b310976f64ccdd0fcb88bb3` 전후 일치. 운영 환경 설정·데이터·수집기 변경 없음.
+- 실제 미리보기 서버에서 SDK initialize/tools/list/tools/call 성공. 한 번의 최신값 조회는 stale 상태/null 온도를 올바르게 반환했다. 미리보기 저장소의 최신값을 운영과 동일하다고 가정하지 않는다. GET 405, ingest 도구 거부, discovery 확인. 플랫폼 rateLimit은 코드와 공식 Free Legacy 지원 범위 확인; 과부하를 만들지 않고 실제 429 폭주 시험은 생략.
+- 검증된 미리보기 URL로 개인 비공개 TC-06 경로 선택 플러그인 v0.1.0 생성, 계정의 private 개인 scope 및 release 메타데이터 확인. 현재 작업 대화에 새 도구가 동적으로 나타나지 않아 **실제 스마트폰 설치/선택 후 호출 확인 필요**. 기존 GPT Site v3 active 및 MCP OAuth 리소스 확인, 인증 없이 접근 불가(401); 별도 기존 연결 필요. 사용자 테스트 전 운영 전환/GPT Site 삭제하지 않는다.

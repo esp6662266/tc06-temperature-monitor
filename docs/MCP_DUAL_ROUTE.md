@@ -22,3 +22,9 @@
 
 - 2026-12-31 개발 소스 `5a2ccb4a745ca871539071e82dbd3c0df7343bdd`, 85/85 API 및 70/70 웹 테스트 통과. 실제 Netlify draft deploy `6b3626f35d6f216056b7df23`에서 SDK 조회와 stale/null 검증 완료. 공개 운영 deploy `6b310976f64ccdd0fcb88bb3`는 유지했다.
 - 같은 시기 개인 비공개 플러그인 v0.1.0 연결과 Netlify 읽기 도구의 실제 호출(현재 실측값 null, stale)이 확인되었다. 사용자 요청에 따라 이전 GPT Site를 영구 삭제했고, 현재는 Netlify 직접 경로만 사용한다. 예전 경로의 URL이나 사용 안내는 유지하지 않는다. 세부 과거 검증은 Git 커밋 `25368f3`에 남아 있다.
+
+## v0.2 검증 완료 (2026-12-31)
+
+- 개발 브랜치 코드 커밋 `302fef088c3924c13dc768d5faaf37edffb56dfb`; API 86/86, 웹 70/70 통과. 신규 테스트는 현재 실패/null, 마지막 정상값의 원래 시각과 30일 제한·미래 시각·invalid 데이터 거부, 추가 읽기 횟수를 검증한다.
+- 기존 Free Legacy 사이트 신규 draft deploy `6b362a247d0d28777aa10b4e` (`https://6b362a247d0d28777aa10b4e--tc06-temperature-monitor.netlify.app/mcp`). 실제 SDK initialize/list/read 한 번 성공. stale/null 현재값과 별도 날짜의 마지막 정상값이 모두 정확한 원래 시간 필드로 반환되었다. 운전값은 이 문서에 기록하지 않는다. 기존 공개 운영 배포 ID `6b310976f64ccdd0fcb88bb3` 전후 일치. 운영 DB나 Windows 설정 변경 없음.
+- 기존 개인 비공개 플러그인을 v0.2.0으로 업데이트했고, 유지된 로고/내부 식별자·기존 USER/PRIVATE 범위·portable/compat MCP 설정·단일 조회 프롬프트·새 버전·기존 사이트 안내 제거를 계정에서 다시 읽어 확인했다. 현재 사용 중인 대화는 기존 release의 도구를 유지할 수 있어 새 release 선택 또는 재연결 후 호출이 필요하다. 실제 운영 URL 배포나 스마트폰 기기 검증은 아직 수행하지 않았다.

@@ -3,11 +3,13 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { createAPI } from './api.mjs';
+import { createTemperatureMcp } from './mcp-temperature.mjs';
 import { MemoryStore } from './memory-store.mjs';
 import { createUpdates } from './updates.mjs';
 
 const store = new MemoryStore();
 const api = createAPI(() => store);
+const mcp = createTemperatureMcp(() => store);
 const updateStore = new MemoryStore();
 const updates = createUpdates(() => updateStore);
 const base = fileURLToPath(new URL('../web/', import.meta.url));
@@ -20,12 +22,12 @@ for(const key of Object.keys(manifest.words))allowed.set(`/voice/${key}.mp3`,[`v
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host || '127.0.0.1'}`);
-    if (url.pathname.startsWith('/api/')) {
+    if (url.pathname.startsWith('/api/') || url.pathname === '/mcp') {
       const request = new Request(url, {
         method: req.method, headers: req.headers,
         ...(req.method !== 'GET' && req.method !== 'HEAD' ? { body: req, duplex: 'half' } : {}),
       });
-      const response = await (url.pathname.startsWith('/api/updates/') ? updates : api)(request);
+      const response = await (url.pathname === '/mcp' ? mcp : url.pathname.startsWith('/api/updates/') ? updates : api)(request);
       res.writeHead(response.status, Object.fromEntries(response.headers));
       res.end(Buffer.from(await response.arrayBuffer()));
     } else if (allowed.has(url.pathname)) {

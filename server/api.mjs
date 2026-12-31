@@ -3,11 +3,12 @@ import { getAnalysis } from './analysis.mjs';
 import { estimateAt, ESTIMATE_STATUSES, MAX_ESTIMATE_MS } from './estimate.mjs';
 import { RETENTION_DAYS, dayKST, oldestDay, expired } from './retention.mjs';
 import { collectionSettings, validInterval } from './collection.mjs';
+import { readLatestTemperature, MAX_TEMPERATURE_AGE_MS } from './temperature-read.mjs';
 
 const STATUSES = new Set(['ok', 'anchor_missing', 'ambiguous_anchor', 'occluded', 'ocr_failed',
   'value_suspect', 'low_confidence', 'freshness_unverified', 'stale_source', 'source_error', 'window_missing', 'ocr_timeout']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const AGE_MS = 150_000;
+const AGE_MS = MAX_TEMPERATURE_AGE_MS;
 const TREND_TARGET_MS = 10 * 60_000;
 const TREND_MIN_GAP_MS = 30_000;
 const TREND_MAX_LOOKBACK_MS = 15 * 60_000;
@@ -200,26 +201,14 @@ export function createAPI(getStore) {
       const asText = url.searchParams.get('format') === 'text';
       try {
         const store = getStore();
-        let stored;
-        try {
-          stored = await store.get('latest', { type: 'json', consistency: 'strong' });
-        } catch {
-          await new Promise(done => setTimeout(done, 250));
-          stored = await store.get('latest', { type: 'json', consistency: 'strong' });
-        }
-        const now = Date.now();
-        const record = stored && !expired(stored, now) ? stored : null;
-        const ageMs = record ? now - Date.parse(record.captured_at) : null;
-        const fresh = Boolean(record && ageMs >= -30_000 && ageMs <= AGE_MS);
-        const status = record ? (fresh ? record.status : 'stale') : 'no_data';
-        const temperature = status === 'ok' ? record.value_c : null;
+        const { record, now, data: current } = await readLatestTemperature(store);
+        const { temperature_c: temperature, status } = current;
         let lastGoodRecord = null;
         try { lastGoodRecord = await lastGood(store, record, now); } catch { /* Best-effort fallback only. */ }
         let intervalSeconds = null;
         try { intervalSeconds = (await collection.read())?.interval_seconds ?? null; } catch { /* Best-effort only. */ }
         const data = {
-          asset: 'TC-06', temperature_c: temperature, status,
-          captured_at: record?.captured_at ?? null, observed_at: new Date(now).toISOString(),
+          ...current,
           last_good_c: lastGoodRecord ? lastGoodRecord.value_c : null,
           last_good_at: lastGoodRecord ? lastGoodRecord.captured_at : null,
           interval_seconds: intervalSeconds,

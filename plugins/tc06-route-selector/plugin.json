@@ -1,0 +1,16 @@
+{
+  "$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name":"tc06-route-selector",
+  "version":"0.1.0",
+  "description":"TC-06 temperature lookup using an explicitly selected Netlify-only or existing GPT Site route, with no automatic substitution.",
+  "author":{"name":"TC-06 운영"},
+  "extensions":{"com.openai":{"interface":{
+    "displayName":"TC-06 온도 경로 선택",
+    "shortDescription":"Netlify·GPT 경로 선택 조회",
+    "longDescription":"TC-06 최신 실측 온도와 원래 캡처 시각을 조회합니다. 요청한 서버만 사용하며 과거 값을 현재 온도로 표시하지 않습니다. 기존 GPT Site 연결은 별도로 유지됩니다.",
+    "developerName":"TC-06 운영",
+    "category":"Productivity",
+    "capabilities":[],
+    "defaultPrompt":["TC-06 Netlify로 조회","TC-06 GPT 사이트로 조회"]
+  }}}
+}

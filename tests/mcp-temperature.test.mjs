@@ -12,8 +12,8 @@ const url='https://test.invalid/mcp';
 const headers={'Content-Type':'application/json','Accept':'application/json, text/event-stream'};
 const request=(method,params={},id=1,extra={})=>new Request(url,{method:'POST',headers:{...headers,...extra},body:JSON.stringify({jsonrpc:'2.0',id,method,params})});
 const record=(age=0,extra={})=>({id:randomUUID(),asset:'TC-06',device_id:'fixture',captured_at:new Date(now-age).toISOString(),recorded_at:new Date(now-age).toISOString(),status:'ok',value_c:123.4,confidence:95,source_clock:'12:00:00',...extra});
-const route=async(row)=>{
-  const seen=[];const logs=[];const store={async get(key,options){assert.equal(key,'latest');assert.equal(options.consistency,'strong');seen.push(key);return row;},};
+const route=async(row,lastGood=null)=>{
+  const seen=[];const logs=[];const store={async get(key,options){assert.ok(['latest','last-good'].includes(key));assert.equal(options.consistency,'strong');seen.push(key);return key==='latest'?row:lastGood;},};
   return {seen,logs,store,handler:createTemperatureMcp(()=>store,{clock:()=>now,log:v=>logs.push(v)})};
 };
 const call=(args={})=>request('tools/call',{name:TOOL_NAME,arguments:args});
@@ -31,7 +31,7 @@ test('MCP only gets latest once and returns explicit route, actual measurement a
   const row=record(1000);const {handler,seen,logs}=await route(row);
   const res=await handler(call());assert.equal(res.status,200);assert.equal(res.headers.get('cache-control'),'no-store');
   const {result}=await res.json();
-  assert.deepEqual(result.structuredContent,{asset:'TC-06',temperature_c:123.4,status:'ok',captured_at:row.captured_at,observed_at:new Date(now).toISOString(),route:'netlify',source_url:SOURCE_URL});
+  assert.deepEqual(result.structuredContent,{asset:'TC-06',temperature_c:123.4,status:'ok',captured_at:row.captured_at,observed_at:new Date(now).toISOString(),last_good_c:row.value_c,last_good_at:row.captured_at,route:'netlify',source_url:SOURCE_URL});
   assert.deepEqual(JSON.parse(result.content[0].text),result.structuredContent);assert.deepEqual(seen,['latest']);assert.equal(logs.length,1);
 });
 test('stale, failed, invalid, no data and future time never become current temperature',async()=>{
@@ -39,6 +39,17 @@ test('stale, failed, invalid, no data and future time never become current tempe
     const {handler}=await route(row);
     const result=(await (await handler(call())).json()).result.structuredContent;
     assert.equal(result.status,status);assert.equal(result.temperature_c,null);assert.equal(result.route,'netlify');
+  }
+});
+test('stale last-good is separate, bounded and never repackaged as current',async()=>{
+  const old=record(160000,{value_c:321.5});
+  const {handler,seen}=await route(record(1000,{status:'window_missing',value_c:null}),old);
+  const data=(await (await handler(call())).json()).result.structuredContent;
+  assert.equal(data.temperature_c,null);assert.equal(data.status,'window_missing');assert.equal(data.last_good_c,321.5);assert.equal(data.last_good_at,old.captured_at);assert.deepEqual(seen,['latest','last-good']);
+  const stale=record(160000);const {handler:staleHandler}=await route(stale,record(190000));
+  const s=(await (await staleHandler(call())).json()).result.structuredContent;assert.equal(s.temperature_c,null);assert.equal(s.last_good_c,stale.value_c);assert.equal(s.last_good_at,stale.captured_at);
+  for(const invalid of [record(35*86400000),record(-30001),record(1000,{value_c:null}),record(1000,{status:'window_missing',value_c:null})]){
+    const {handler:invalidHandler}=await route(null,invalid);const v=(await (await invalidHandler(call())).json()).result.structuredContent;assert.equal(v.temperature_c,null);assert.equal(v.last_good_c,null);assert.equal(v.last_good_at,null);
   }
 });
 test('freshness uses original timestamp and exactly 150 seconds; REST shares projection',async()=>{

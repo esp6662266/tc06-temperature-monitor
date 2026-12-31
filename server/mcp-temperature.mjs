@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import { readLatestTemperature } from './temperature-read.mjs';
+import { readLatestTemperature, readPublicLastGood } from './temperature-read.mjs';
 
 export const TOOL_NAME = 'get_tc06_temperature_netlify';
 export const SOURCE_URL = 'https://tc06-temperature-monitor.netlify.app/api/temperature';
@@ -47,20 +47,22 @@ export function createTemperatureMcp(getStore, { clock=Date.now, log=()=>{} }={}
     if(message.method==='tools/call'&&(message.params?.name!==TOOL_NAME || (message.params?.arguments !== undefined && (message.params.arguments===null||typeof message.params.arguments!=='object'||Array.isArray(message.params.arguments)||Object.keys(message.params.arguments).length)))){
       return Response.json({jsonrpc:'2.0',id:message.id??null,error:{code:-32602,message:'Only the Netlify temperature lookup with no arguments is available'}},{headers:noCache});
     }
-    const server = new McpServer({name:'tc06-netlify-readonly',version:'1.0.0'});
+    const server = new McpServer({name:'tc06-netlify-readonly',version:'1.1.0'});
     server.registerTool(TOOL_NAME,{
       title:'TC-06 현재 온도 · Netlify만',
-      description:'Netlify의 최신 실측 온도와 캡처·조회 시각만 조회합니다. GPT Site를 호출하거나 자동 대체하지 않습니다. temperature_c가 null이면 현재 온도 확인 불가로 설명하고 상태를 알리세요. 한국 시각으로 캡처와 조회 시각을 구분하세요.',
+      description:'Netlify의 최신 실측 온도와 캡처·조회 시각, 기존에 공개된 마지막 정상값과 시각을 읽기 전용으로 조회합니다. temperature_c가 null이면 현재 온도 확인 불가로 설명하고 상태를 알리세요. last_good_c는 과거 실측값으로 구분하며 원래 캡처 시각을 한국 시각으로 표시하세요.',
       inputSchema:{}, annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false},
     },async()=>{
       try {
-        const {data}=await readLatestTemperature(getStore(),clock);
-        const result={...data,route:'netlify',source_url:SOURCE_URL};
+        const store=getStore();
+        const {data,record,now}=await readLatestTemperature(store,clock);
+        const lastGood=await readPublicLastGood(store,record,now,data.status);
+        const result={...data,...lastGood,route:'netlify',source_url:SOURCE_URL};
         log('tc06-mcp temperature netlify read');
         return {content:[{type:'text',text:JSON.stringify(result)}],structuredContent:result};
       }catch {
         log('tc06-mcp temperature netlify unavailable');
-        return {isError:true,content:[{type:'text',text:'Netlify에서 현재 TC-06 온도를 확인하지 못했습니다. GPT Site로 자동 대체하지 않습니다.'}]};
+        return {isError:true,content:[{type:'text',text:'Netlify에서 현재 TC-06 온도를 확인하지 못했습니다. 다른 조회 경로로 자동 대체하지 않습니다.'}]};
       }
     });
     const transport=new WebStandardStreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});

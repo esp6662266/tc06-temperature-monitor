@@ -1,16 +1,22 @@
 {
-  "$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name":"tc06-route-selector",
-  "version":"0.1.0",
-  "description":"TC-06 temperature lookup using an explicitly selected Netlify-only or existing GPT Site route, with no automatic substitution.",
-  "author":{"name":"TC-06 운영"},
-  "extensions":{"com.openai":{"interface":{
-    "displayName":"TC-06 온도 경로 선택",
-    "shortDescription":"Netlify·GPT 경로 선택 조회",
-    "longDescription":"TC-06 최신 실측 온도와 원래 캡처 시각을 조회합니다. 요청한 서버만 사용하며 과거 값을 현재 온도로 표시하지 않습니다. 기존 GPT Site 연결은 별도로 유지됩니다.",
-    "developerName":"TC-06 운영",
-    "category":"Productivity",
-    "capabilities":[],
-    "defaultPrompt":["TC-06 Netlify로 조회","TC-06 GPT 사이트로 조회"]
-  }}}
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "tc06-route-selector",
+  "version": "0.2.0",
+  "description": "Netlify-only read-only TC-06 temperature lookup with the last verified good measurement and original timestamps.",
+  "author": {
+    "name": "TC-06 운영"
+  },
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "TC-06 온도 조회",
+        "shortDescription": "Netlify 직접 온도 조회",
+        "longDescription": "Netlify에서 TC-06 최신 실측 온도와 확인 가능한 마지막 정상값을 읽기 전용으로 조회합니다. 과거 값을 현재 온도로 표시하지 않습니다.",
+        "developerName": "TC-06 운영",
+        "category": "Productivity",
+        "capabilities": [],
+        "defaultPrompt": "TC-06 온도 확인해줘"
+      }
+    }
+  }
 }
